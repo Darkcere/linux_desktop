@@ -17,15 +17,15 @@ toggle_gamemode() {
         hyprctl eval "hl.config({
             animations = { 
                 enabled = false, 
-                animation = { 'borderangle,0' } 
             },
             decoration = { 
                 shadow = { enabled = false }, 
                 blur = { enabled = false }, 
+                wobble = { enabled = false },
                 rounding = 0 
             },
             general = { 
-                border_size = 1 
+                border_size = 1
             }
         })"
         powerprofilesctl set performance

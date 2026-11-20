@@ -1,248 +1,324 @@
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 
-Item {
+Pane {
     id: root
+    padding: 0
+    palette.window: Colors.background
+    palette.windowText: Colors.text
+    palette.base: Qt.lighter(Colors.background, 1.3)
+    palette.text: Colors.text
+    palette.button: Qt.lighter(Colors.background, 1.7)
+    palette.buttonText: Colors.text
+    palette.highlight: Colors.workspaceactive
+    palette.highlightedText: Colors.background
+    palette.mid: Colors.alpha(Colors.border, 0.35)
+    palette.light: Colors.alpha(Colors.border, 0.2)
+    palette.dark: Colors.background
+    background: Rectangle { color: Colors.background }
 
     signal closeRequested()
     property string searchText: ""
-    property string selectedSection: "Interface"
-    readonly property var sections: ["Interface", "Dashboard", "Modules", "Notifications & Safety"]
+    property string selectedSection: "Main bar"
+    readonly property var sections: ["Desktop", "Main bar", "Secondary bar", "Dashboard", "Notifications", "OSD", "Night light", "Modules"]
+    readonly property bool searching: searchText.trim().length > 0
 
-    function section(title, description) {
-        return { kind: "section", label: title, description: description };
-    }
-
-    function setting(label, description, key) {
-        return { kind: "setting", label: label, description: description, key: key };
+    function row(section, label, description, key, kind = "toggle", defaultValue = true, options = [], service = "shell") {
+        return { section, label, description, key, kind, defaultValue, options, service };
     }
 
     readonly property var rows: [
-        section("Interface", "Control what stays visible around your desktop"),
-        setting("Active monitor bar", "Show the main top bar", "enableBar"),
-        setting("Inactive monitor bar", "Show the notch on unfocused monitors", "enableInactiveBar"),
-        setting("OSD overlays", "Show volume and mute feedback", "enableOsd"),
-        setting("Wallpaper", "Render wallpaper panels on every screen", "enableWallpaper"),
-        setting("Media controls", "Show media controls in the shell", "enableMedia"),
-        setting("Cava visualizer", "Keep the audio visualizer process running", "enableVisualizer"),
-        setting("System tray", "Show tray icons in the bar", "enableTray"),
-        section("Dashboard", "Choose which dashboard panels stay active"),
-        setting("System stats card", "Show and poll CPU, GPU, RAM, and disk", "enableSystemStats"),
-        setting("Network monitor", "Poll and graph network traffic", "enableNetworkMonitor"),
-        setting("Quick settings", "Show Wi-Fi, Bluetooth, and power controls", "enableQuickSettings"),
-        setting("Calendar", "Show the dashboard calendar", "enableDashboardCalendar"),
-        setting("Bluetooth controls", "Allow Bluetooth controls in the dashboard", "enableBluetooth"),
-        section("Modules", "Choose which shell tools are available"),
-        setting("Night light", "Allow night-light controls", "enableNightLight"),
-        setting("Launcher", "Allow the application launcher", "enableLauncher"),
-        setting("Clipboard", "Allow clipboard history", "enableClipboard"),
-        setting("Tools", "Allow utility tools and scripts", "enableTools"),
-        setting("Power menu", "Allow suspend, reboot, and power actions", "enablePowerMenu"),
-        setting("Wallpaper picker", "Allow wallpaper selection", "enableWallpaperPicker"),
-        setting("Audio menu", "Allow audio device controls", "enableAudioMenu"),
-        setting("Lock screen", "Allow the custom lock screen", "enableLockScreen"),
-        section("Notifications & Safety", "Tune notification behavior and background work"),
-        setting("Notifications", "Receive and keep notification history", "enableNotifications"),
-        setting("Notification popups", "Show transient notification popups", "enableNotificationPopups")
+        row("Main bar", "Enable main bar", "Show the full top bar on the active monitor.", "enableBar"),
+        row("Main bar", "Hide in fullscreen", "Keep the main bar out of fullscreen applications.", "hideBarInFullscreen"),
+        row("Main bar", "Show clock", "Display the main bar's clock.", "mainBarShowClock"),
+        row("Main bar", "24-hour clock", "Use 18:30 instead of 6:30 PM on the main bar.", "clockUse24Hour"),
+        row("Main bar", "Show seconds", "Display seconds by default on the main bar.", "clockShowSeconds", "toggle", false),
+        row("Main bar", "Show date", "Include the weekday and date on the main bar.", "clockShowDate", "toggle", false),
+        row("Main bar", "Media controls", "Show playback controls on the main bar.", "mainBarShowMedia"),
+        row("Main bar", "System tray", "Show background application icons on the main bar.", "enableTray"),
+        row("Secondary bar", "Enable secondary bar", "Show the compact notch on the inactive monitor, independently of the main bar.", "enableInactiveBar"),
+        row("Secondary bar", "Show clock", "Display the secondary bar's clock.", "secondaryBarShowClock"),
+        row("Secondary bar", "24-hour clock", "Use 18:30 instead of 6:30 PM on the secondary bar.", "secondaryClockUse24Hour"),
+        row("Secondary bar", "Show seconds", "Display seconds by default on the secondary bar.", "secondaryClockShowSeconds", "toggle", false),
+        row("Secondary bar", "Show date", "Include the weekday and date on the secondary bar.", "secondaryClockShowDate", "toggle", false),
+        row("Secondary bar", "Media controls", "Choose when playback controls appear on the secondary bar.", "secondaryBarMediaMode", "choice", 2, [{label:"Off",value:0},{label:"Always",value:1},{label:"When the active monitor is fullscreen",value:2}]),
+        row("Desktop", "Desktop wallpaper", "Render the wallpaper on each monitor.", "enableWallpaper"),
+        row("Dashboard", "Media controls", "Show playback controls in the dashboard.", "enableMedia"),
+        row("Desktop", "Audio visualizer", "Animate the Cava visualizer while audio is playing.", "enableVisualizer"),
+        row("Dashboard", "System statistics", "Show CPU, GPU, memory, and disk usage.", "enableSystemStats"),
+        row("Dashboard", "Statistics refresh", "Slower updates reduce background work while the dashboard is open.", "statsInterval", "choice", 2500, [{label:"1 second",value:1000},{label:"2.5 seconds",value:2500},{label:"5 seconds",value:5000},{label:"10 seconds",value:10000}]),
+        row("Dashboard", "Network monitor", "Show live upload and download graphs.", "enableNetworkMonitor"),
+        row("Dashboard", "Network refresh", "Choose how often traffic is sampled while the dashboard is open.", "networkInterval", "choice", 1000, [{label:"1 second",value:1000},{label:"2 seconds",value:2000},{label:"5 seconds",value:5000}]),
+        row("Dashboard", "Quick settings", "Show connectivity, night light, and session controls.", "enableQuickSettings"),
+        row("Dashboard", "Calendar", "Show the month calendar.", "enableDashboardCalendar"),
+        row("Dashboard", "Bluetooth controls", "Make Bluetooth controls available in the dashboard.", "enableBluetooth"),
+        row("Notifications", "Receive notifications", "Receive notifications and keep them in the notification center.", "enableNotifications"),
+        row("Notifications", "Keep history after restart", "Save and restore notifications across shell restarts. Turning this off clears saved history and keeps only this session’s notifications.", "cacheNotifications"),
+        row("Notifications", "Do not disturb", "Silence popups while keeping notification history.", "doNotDisturb", "toggle", false),
+        row("Notifications", "Popup banners", "Display incoming notifications above the desktop.", "enableNotificationPopups"),
+        row("Notifications", "Popup duration", "Default duration. Application timeouts are respected; critical alerts stay visible.", "notificationDuration", "choice", 6000, [{label:"3 seconds",value:3000},{label:"6 seconds",value:6000},{label:"10 seconds",value:10000},{label:"15 seconds",value:15000}]),
+        row("Notifications", "Maximum popups", "Limit the number of banners shown together.", "notificationPopupLimit", "choice", 5, [{label:"1 banner",value:1},{label:"3 banners",value:3},{label:"5 banners",value:5}]),
+        row("OSD", "Volume overlays", "Show feedback when speaker volume or microphone mute changes.", "enableOsd"),
+        row("OSD", "Position", "Place volume feedback at the top or bottom of the screen.", "osdAtTop", "choice", false, [{label:"Bottom",value:false},{label:"Top",value:true}]),
+        row("OSD", "Display duration", "How long volume feedback stays visible.", "osdDuration", "choice", 2000, [{label:"1 second",value:1000},{label:"2 seconds",value:2000},{label:"4 seconds",value:4000}]),
+        row("OSD", "Microphone mute reminder", "Keep a small indicator visible while the microphone is muted.", "osdPersistentMic"),
+        row("Night light", "Night light controls", "Enable the shell's hyprsunset integration.", "enableNightLight"),
+        row("Night light", "Automatic schedule", "Warm the display between the start and end times, including overnight.", "scheduleEnabled", "toggle", false, [], "night"),
+        row("Night light", "Color temperature", "Lower temperatures make the display warmer.", "temperature", "temperature", 4000, [], "night"),
+        row("Night light", "Start time", "Local time in 24-hour format (HH:MM).", "startTime", "time", "20:00", [], "night"),
+        row("Night light", "End time", "Local time in 24-hour format (HH:MM).", "endTime", "time", "07:00", [], "night"),
+        row("Modules", "Application launcher", "Search and launch installed applications.", "enableLauncher"),
+        row("Modules", "Clipboard history", "Access previously copied items.", "enableClipboard"),
+        row("Modules", "Tools", "Access utilities and scripts.", "enableTools"),
+        row("Modules", "Power menu", "Access suspend, reboot, and shutdown actions.", "enablePowerMenu"),
+        row("Modules", "Wallpaper picker", "Browse wallpaper folders and change your background.", "enableWallpaperPicker"),
+        row("Modules", "Audio menu", "Choose audio devices and adjust volume.", "enableAudioMenu"),
+        row("Modules", "Custom lock screen", "Allow the shell's lock screen to open.", "enableLockScreen")
     ]
 
-    function value(key) { return SettingsService[key]; }
-    function setValue(key, nextValue) { SettingsService[key] = nextValue; }
-
+    function service(item) { return item.service === "night" ? NightLightService : SettingsService; }
+    function value(item) { return service(item)[item.key]; }
+    function setValue(item, next) { service(item)[item.key] = next; }
     function filteredRows() {
         const query = searchText.trim().toLowerCase();
-        const result = [];
-        let selected = false;
-        rows.forEach(row => {
-            if (row.kind === "section") {
-                selected = row.label === selectedSection;
-                if (selected) result.push(row);
-            } else if (selected && (query === "" || row.label.toLowerCase().includes(query) || row.description.toLowerCase().includes(query))) {
-                result.push(row);
-            }
-        });
-        return result;
+        return rows.filter(item => query ? (item.section + " " + item.label + " " + item.description).toLowerCase().includes(query) : item.section === selectedSection);
     }
-
-    function enabledCount() {
-        return rows.filter(row => row.kind === "setting" && value(row.key)).length;
-    }
-
-    function resetSettings() {
-        rows.forEach(row => {
-            if (row.kind === "setting") SettingsService[row.key] = true;
-        });
+    function resetSection() {
+        rows.filter(item => item.section === selectedSection).forEach(item => setValue(item, item.defaultValue));
     }
 
     Shortcut { sequence: "Escape"; onActivated: root.closeRequested() }
+    Shortcut { sequence: "Ctrl+F"; onActivated: { searchField.forceActiveFocus(); searchField.selectAll(); } }
+
+    Dialog {
+        id: resetDialog
+        anchors.centerIn: parent
+        width: Math.min(420, root.width - 40)
+        modal: true
+        title: "Reset " + root.selectedSection + "?"
+        standardButtons: Dialog.Reset | Dialog.Cancel
+        onReset: { root.resetSection(); close(); }
+        contentItem: Item {
+            implicitWidth: 340
+            implicitHeight: 64
+            Label {
+                anchors.fill: parent
+                text: "Restore the defaults for this section. Your other settings will be kept."
+                wrapMode: Text.WordWrap
+            }
+        }
+    }
 
     RowLayout {
         anchors.fill: parent
         anchors.margins: 18
-        spacing: 0
+        spacing: 24
 
         Rectangle {
             Layout.fillHeight: true
-            Layout.preferredWidth: 184
-            color: Qt.rgba(Colors.text.r, Colors.text.g, Colors.text.b, 0.025)
-            radius: 10
+            Layout.preferredWidth: root.width < 800 ? 158 : 190
+            color: Colors.alpha(Colors.text, 0.035)
+            radius: 12
 
             ColumnLayout {
                 anchors.fill: parent
-                anchors.margins: 14
-                spacing: 14
-
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: 10
-                    Rectangle {
-                        width: 38; height: 38; radius: 19
-                        color: Colors.workspaceactive
-                        Text { anchors.centerIn: parent; text: "Q"; color: Colors.background; font.pixelSize: 20; font.bold: true }
-                    }
-                    Column {
-                        Layout.fillWidth: true
-                        spacing: 2
-                        Text { text: "Quickshell"; color: Colors.text; font.bold: true; font.pixelSize: 13 }
-                        Text { text: "Settings"; color: Colors.text; opacity: 0.55; font.pixelSize: 10 }
-                    }
-                }
-
-                Rectangle { Layout.fillWidth: true; height: 1; color: Colors.border; opacity: 0.45 }
-                Text { text: "SETTINGS"; color: Colors.text; opacity: 0.45; font.pixelSize: 10; font.bold: true; font.letterSpacing: 1 }
-
+                anchors.margins: 12
+                spacing: 12
+                Label { text: "YOUR DESKTOP"; color: Colors.text; opacity: 0.5; font.pixelSize: 10; font.letterSpacing: 1; Layout.margins: 8 }
                 ListView {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     model: root.sections
                     spacing: 4
                     clip: true
-                    delegate: Rectangle {
+                    ScrollBar.vertical: ScrollBar { }
+
+                    delegate: Button {
+                        id: navButton
                         required property string modelData
                         width: ListView.view.width
-                        height: 38
-                        radius: 8
-                        color: root.selectedSection === modelData ? Qt.rgba(Colors.workspaceactive.r, Colors.workspaceactive.g, Colors.workspaceactive.b, 0.9) : (navMouse.containsMouse ? Qt.rgba(Colors.text.r, Colors.text.g, Colors.text.b, 0.06) : "transparent")
-                        Text {
-                            anchors.left: parent.left; anchors.leftMargin: 12; anchors.verticalCenter: parent.verticalCenter
-                            text: modelData; color: root.selectedSection === modelData ? Colors.background : Colors.text
-                            font.pixelSize: 12; font.bold: root.selectedSection === modelData
+                        height: 42
+                        text: modelData
+                        checkable: true
+                        checked: !root.searching && root.selectedSection === modelData
+                        onClicked: { root.selectedSection = modelData; root.searchText = ""; }
+                        contentItem: Text {
+                            text: navButton.text
+                            color: navButton.checked ? Colors.background : Colors.text
+                            font.pixelSize: 13
+                            font.weight: navButton.checked ? Font.DemiBold : Font.Normal
+                            verticalAlignment: Text.AlignVCenter
+                            leftPadding: 12
                         }
-                        MouseArea {
-                            id: navMouse
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: root.selectedSection = modelData
+                        background: Rectangle {
+                            radius: 8
+                            color: navButton.checked ? Colors.workspaceactive : navButton.hovered ? Colors.alpha(Colors.text, 0.07) : "transparent"
                         }
                     }
                 }
-
-                Rectangle { Layout.fillWidth: true; height: 1; color: Colors.border; opacity: 0.45 }
-                Text { text: root.enabledCount() + " of " + (root.rows.length - root.sections.length) + " enabled"; color: Colors.workspaceactive; font.pixelSize: 11 }
+                Label { text: "Changes save automatically"; color: Colors.text; opacity: 0.55; font.pixelSize: 10; Layout.leftMargin: 6; Layout.fillWidth: true; wrapMode: Text.WordWrap }
             }
         }
 
-        Item {
+        ColumnLayout {
             Layout.fillWidth: true
             Layout.fillHeight: true
-            ColumnLayout {
-                anchors.fill: parent
-                anchors.leftMargin: 24
-                spacing: 14
-
-                RowLayout {
+            spacing: 14
+            RowLayout {
+                Layout.fillWidth: true
+                ColumnLayout {
                     Layout.fillWidth: true
-                    ColumnLayout {
-                        Layout.fillWidth: true
-                        spacing: 3
-                        Text { text: root.selectedSection; color: Colors.text; font.pixelSize: 25; font.bold: true }
-                        Text { text: "Shape the shell around the way you work."; color: Colors.text; opacity: 0.58; font.pixelSize: 12 }
+                    spacing: 5
+                    Label { text: root.searching ? "Search results" : root.selectedSection; color: Colors.text; font.pixelSize: 26; font.bold: true }
+                    Label { text: root.searching ? settingsList.count + " matching settings" : "Make yourself at home."; color: Colors.text; opacity: 0.6; font.pixelSize: 12 }
+                }
+                Button {
+                    id: resetButton
+                    text: "Reset section"
+                    visible: !root.searching
+                    onClicked: resetDialog.open()
+                    leftPadding: 12; rightPadding: 12; topPadding: 9; bottomPadding: 9
+                    background: Rectangle {
+                        radius: 7
+                        color: resetButton.hovered ? Colors.alpha(Colors.text, 0.1) : Colors.alpha(Colors.text, 0.04)
+                        border.color: Colors.alpha(Colors.border, 0.25)
                     }
-                    Button { text: "Reset"; onClicked: root.resetSettings() }
-                    ToolButton { text: "×"; font.pixelSize: 24; onClicked: root.closeRequested() }
                 }
+            }
+            TextField {
+                id: searchField
+                Layout.fillWidth: true
+                placeholderText: "Search all settings…   Ctrl+F"
+                text: root.searchText
+                onTextChanged: root.searchText = text
+                selectByMouse: true
+                color: Colors.text
+                placeholderTextColor: Colors.alpha(Colors.text, 0.5)
+                background: Rectangle { radius: 8; color: Colors.alpha(Colors.text, 0.04); border.color: searchField.activeFocus ? Colors.workspaceactive : Colors.alpha(Colors.border, 0.3) }
+                leftPadding: 12
+                rightPadding: 12
+                topPadding: 12
+                bottomPadding: 12
+                Accessible.name: "Search all settings"
+            }
+            ListView {
+                id: settingsList
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                clip: true
+                spacing: 8
+                model: root.filteredRows()
+                onModelChanged: positionViewAtBeginning()
+                ScrollBar.vertical: ScrollBar { }
 
-                TextField {
-                    Layout.fillWidth: true
-                    placeholderText: "Search in " + root.selectedSection
-                    text: root.searchText
-                    onTextChanged: root.searchText = text
-                    selectByMouse: true
-                }
-
-                Rectangle {
-                    Layout.fillWidth: true
-                    Layout.fillHeight: true
-                    color: Qt.rgba(Colors.text.r, Colors.text.g, Colors.text.b, 0.025)
-                    border.color: Qt.rgba(Colors.border.r, Colors.border.g, Colors.border.b, 0.7)
-                    border.width: 1
+                delegate: Rectangle {
+                    id: card
+                    required property var modelData
+                    width: settingsList.width - 12
+                    implicitHeight: content.implicitHeight + 28
                     radius: 10
-                    clip: true
+                    color: Colors.alpha(Colors.text, 0.035)
+                    border.color: Colors.alpha(Colors.border, 0.14)
 
-                    ListView {
-                        id: settingsList
-                        anchors.fill: parent
-                        anchors.margins: 8
-                        clip: true
-                        spacing: 4
-                        model: root.filteredRows()
-                        ScrollBar.vertical: ScrollBar { }
-
-                        delegate: Item {
-                            required property var modelData
-                            width: settingsList.width - 12
-                            height: modelData.kind === "section" ? 46 : 68
-
-                            Text {
-                                visible: modelData.kind === "section"
-                                anchors.left: parent.left; anchors.leftMargin: 12
-                                anchors.bottom: parent.bottom; anchors.bottomMargin: 7
-                                text: modelData.description; color: Colors.text; opacity: 0.5; font.pixelSize: 11
+                    ColumnLayout {
+                        id: content
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.top: parent.top
+                        anchors.margins: 14
+                        spacing: 10
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 16
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                spacing: 5
+                                Label { visible: root.searching; text: card.modelData.section.toUpperCase(); color: Colors.workspaceactive; font.pixelSize: 9; font.letterSpacing: 1 }
+                                Label { text: card.modelData.label; color: Colors.text; font.pixelSize: 14; font.weight: Font.DemiBold; Layout.fillWidth: true; wrapMode: Text.WordWrap }
+                                Label { text: card.modelData.description; color: Colors.alpha(Colors.text, 0.6); font.pixelSize: 12; Layout.fillWidth: true; wrapMode: Text.WordWrap }
                             }
-
-                            Rectangle {
-                                visible: modelData.kind === "setting"
-                                anchors.fill: parent
-                                color: rowMouse.containsMouse ? Qt.rgba(Colors.workspaceactive.r, Colors.workspaceactive.g, Colors.workspaceactive.b, 0.12) : "transparent"
-                                radius: 8
-
-                                Column {
-                                    anchors.left: parent.left; anchors.leftMargin: 14
-                                    anchors.right: switchControl.left; anchors.rightMargin: 14
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    spacing: 4
-                                    Text { text: modelData.label; color: Colors.text; font.pixelSize: 14; font.bold: true; elide: Text.ElideRight; width: parent.width }
-                                    Text { text: modelData.description; color: Colors.text; opacity: 0.58; font.pixelSize: 11; elide: Text.ElideRight; width: parent.width }
-                                }
-
-                                Rectangle {
-                                    id: switchControl
-                                    property bool checked: root.value(modelData.key)
-                                    anchors.right: parent.right; anchors.rightMargin: 14; anchors.verticalCenter: parent.verticalCenter
-                                    width: 46; height: 26; radius: 13
-                                    color: checked ? Colors.workspaceactive : Colors.border
+                            Switch {
+                                id: toggleControl
+                                visible: card.modelData.kind === "toggle"
+                                checked: visible && root.value(card.modelData)
+                                onToggled: root.setValue(card.modelData, checked)
+                                Accessible.name: card.modelData.label
+                                palette.highlight: Colors.workspaceactive
+                                indicator: Rectangle {
+                                    implicitWidth: 44
+                                    implicitHeight: 26
+                                    x: toggleControl.leftPadding
+                                    y: (toggleControl.height - height) / 2
+                                    radius: 13
+                                    color: toggleControl.checked ? Colors.workspaceactive : Colors.alpha(Colors.text, 0.15)
+                                    border.width: toggleControl.activeFocus ? 2 : 0
+                                    border.color: Colors.text
                                     Rectangle {
-                                        width: 20; height: 20; radius: 10
-                                        anchors.verticalCenter: parent.verticalCenter
-                                        x: switchControl.checked ? parent.width - width - 3 : 3
-                                        color: switchControl.checked ? Colors.background : Colors.text
-                                        Behavior on x { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
+                                        width: 18; height: 18; radius: 9
+                                        y: 4
+                                        x: toggleControl.checked ? 22 : 4
+                                        color: toggleControl.checked ? Colors.background : Colors.text
+                                        Behavior on x { NumberAnimation { duration: 120 } }
                                     }
-                                    Behavior on color { ColorAnimation { duration: 140 } }
-                                    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.setValue(modelData.key, !switchControl.checked) }
-                                }
-
-                                MouseArea {
-                                    id: rowMouse
-                                    anchors.fill: parent
-                                    acceptedButtons: Qt.NoButton
-                                    hoverEnabled: true
                                 }
                             }
                         }
+                        Loader {
+                            Layout.fillWidth: true
+                            active: card.modelData.kind !== "toggle"
+                            sourceComponent: card.modelData.kind === "choice" ? choiceControl : card.modelData.kind === "time" ? timeControl : temperatureControl
+                        }
                     }
+                    Component {
+                        id: choiceControl
+                        ComboBox {
+                            model: card.modelData.options
+                            textRole: "label"
+                            valueRole: "value"
+                            currentIndex: card.modelData.options.findIndex(option => option.value === root.value(card.modelData))
+                            onActivated: root.setValue(card.modelData, currentValue)
+                            Accessible.name: card.modelData.label
+                        }
+                    }
+                    Component {
+                        id: timeControl
+                        TextField {
+                            text: root.value(card.modelData)
+                            placeholderText: "HH:MM"
+                            selectByMouse: true
+                            maximumLength: 5
+                            validator: RegularExpressionValidator { regularExpression: /([01][0-9]|2[0-3]):[0-5][0-9]/ }
+                            onEditingFinished: {
+                                if (acceptableInput) root.setValue(card.modelData, text);
+                                else text = Qt.binding(() => root.value(card.modelData));
+                            }
+                            Accessible.name: card.modelData.label
+                        }
+                    }
+                    Component {
+                        id: temperatureControl
+                        RowLayout {
+                            Slider {
+                                Layout.fillWidth: true
+                                from: 2500; to: 6500; stepSize: 100
+                                value: root.value(card.modelData)
+                                onMoved: root.setValue(card.modelData, Math.round(value))
+                                Accessible.name: card.modelData.label
+                                palette.highlight: Colors.workspaceactive
+                            }
+                            Label { text: root.value(card.modelData) + " K"; color: Colors.text; Layout.preferredWidth: 60 }
+                        }
+                    }
+                }
+                Label {
+                    anchors.centerIn: parent
+                    visible: settingsList.count === 0
+                    text: "No settings found. Try another search."
+                    color: Colors.text
+                    opacity: 0.6
                 }
             }
         }

@@ -30,7 +30,7 @@ PanelWindow {
         right: true
     }
 
-    margins {
+    margins { 
         top: 2
         left: 8
         right: 8
@@ -198,6 +198,7 @@ PanelWindow {
                             
                             Clock { 
                                 id: barclock
+                                visible: SettingsService.mainBarShowClock
                                 z: -1 
                                 anchors.verticalCenter: parent.verticalCenter 
                                 anchors.verticalCenterOffset: -1
@@ -218,7 +219,7 @@ PanelWindow {
                                     topMargin: 24
                                 }
                             }
-                            Mediaplayer { z: 10; anchors.verticalCenter: parent.verticalCenter; isDashboardopen: isDropdownOpen && menuHandler.lastActiveView === "dashboard"; visible: SettingsService.enableMedia && !mainBarWindow.isGameMode }
+                            Mediaplayer { z: 10; anchors.verticalCenter: parent.verticalCenter; isDashboardopen: isDropdownOpen && menuHandler.lastActiveView === "dashboard"; mediaEnabled: SettingsService.mainBarShowMedia; visible: SettingsService.mainBarShowMedia && !mainBarWindow.isGameMode }
                         }
                     }
                 }
@@ -274,7 +275,7 @@ PanelWindow {
                                     acceptedButtons: Qt.LeftButton | Qt.RightButton
                                     onTapped: (eventPoint, button) => {
                                         if (button === Qt.RightButton) {
-                                            NotificationManager.silent = !NotificationManager.silent;
+                                            SettingsService.doNotDisturb = !SettingsService.doNotDisturb;
                                         } else {
                                             mainBarWindow.menuHandler.toggleNotifications();
                                         }

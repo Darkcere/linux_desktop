@@ -1,8 +1,9 @@
 import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls
-import Qt5Compat.GraphicalEffects
+import QtQuick.Effects
 import Quickshell
+import Quickshell.Widgets
 import Quickshell.Io
 import Quickshell.Services.Mpris
 import Quickshell.Bluetooth
@@ -49,7 +50,7 @@ Item {
 
     // 💡 Optimized Single Poll Timer (Queries CPU, RAM, Disk, and GPU all at once)
     Timer {
-        interval: 2500
+        interval: SettingsService.statsInterval
         running: root.isOpen && SettingsService.enableSystemStats
         repeat: true
         triggeredOnStart: true
@@ -92,51 +93,17 @@ Item {
 
     Process {
         id: systemStatsProc
-        command: ["python3", "-c", "
-            import glob
-
-            # 1. CPU usage via /proc/stat
-            try:
-                with open('/proc/stat', 'r') as f:
-                    fields = [int(x) for x in f.readline().split()[1:]]
-                    idle = fields[3] + fields[4]
-                    total = sum(fields)
-                    print(f'CPU {idle} {total}')
-            except Exception:
-                pass
-
-            # 2. RAM usage via /proc/meminfo
-            try:
-                mem = {}
-                with open('/proc/meminfo', 'r') as f:
-                    for line in f:
-                        parts = line.split(':')
-                        if len(parts) == 2:
-                            mem[parts[0].strip()] = int(parts[1].split()[0])
-                total_mem = mem.get('MemTotal', 1)
-                avail_mem = mem.get('MemAvailable', 0)
-                ram_pct = round(((total_mem - avail_mem) / total_mem) * 100)
-                print(f'RAM {ram_pct}')
-            except Exception:
-                pass
-
-            # 3. Disk usage of root partition
-            try:
-                st = __import__('os').statvfs('/')
-                disk_pct = round(((st.f_blocks - st.f_bavail) / st.f_blocks) * 100)
-                print(f'DISK {disk_pct}')
-            except Exception:
-                pass
-
-            # 4. GPU usage for AMD RX 6600
-            try:
-                for path in glob.glob('/sys/class/drm/card*/device/gpu_busy_percent'):
-                    with open(path, 'r') as f:
-                        print(f'GPU {f.read().strip()}')
-                        break
-            except Exception:
-                pass
-            "]
+        command: ["sh", "-c", "
+            awk '/^cpu / { idle = $5 + $6; total = $2 + $3 + $4 + $5 + $6 + $7 + $8 + $9; printf \"CPU %d %d\\n\", idle, total; exit }' /proc/stat
+            awk '/^MemTotal:/ { total = $2 } /^MemAvailable:/ { available = $2 } END { if (total > 0) printf \"RAM %d\\n\", int((((total - available) / total) * 100) + 0.5) }' /proc/meminfo
+            df -P / | awk 'NR == 2 { gsub(/%/, \"\", $5); print \"DISK\", $5 }'
+            for path in /sys/class/drm/card*/device/gpu_busy_percent; do
+                if [ -r \"$path\" ]; then
+                    printf \"GPU %s\\n\" \"$(cat \"$path\")\"
+                    break
+                fi
+            done
+        "]
         stdout: StdioCollector {
             onStreamFinished: {
                 let lines = text.trim().split('\n');
@@ -339,25 +306,28 @@ Item {
                                 NumberAnimation { duration: 250; easing.type: Easing.Linear }
                             }
 
-                            Rectangle { id: artMask; anchors.fill: parent; radius: width/2; visible: false }
-                            
-                            Image {
+                            ClippingRectangle {
                                 anchors.fill: parent
-                                source: mediaCard.player ? mediaCard.player.trackArtUrl : ""
-                                fillMode: Image.PreserveAspectCrop
-                                layer.enabled: true
-                                layer.effect: OpacityMask { maskSource: artMask }
+                                radius: width / 2
+                                color: "transparent"
+
+                                Image {
+                                    id: artImage
+                                    anchors.fill: parent
+                                    source: mediaCard.player ? mediaCard.player.trackArtUrl : ""
+                                    fillMode: Image.PreserveAspectCrop
+                                }
                                 
                                 Rectangle {
                                     anchors.fill: parent
                                     color: Colors.workspaceactive
-                                    visible: parent.status === Image.Error || parent.source == ""
+                                    visible: !mediaCard.player || artImage.status !== Image.Ready
                                     Text { anchors.centerIn: parent; text: "󰝚"; color: Colors.background; font.pixelSize: 40 }
                                 }
                                 
                                 Rectangle {
                                     anchors.centerIn: parent
-                                    visible: mediaCard.player && parent.status !== Image.Error && parent.source != ""
+                                    visible: mediaCard.player && artImage.status === Image.Ready
                                     width: 14; height: 14; radius: 7
                                     color: Colors.background
                                     opacity: 0.8
@@ -411,6 +381,77 @@ Item {
                     elide: Text.ElideRight
                 }
                 Item { Layout.fillHeight: true }
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 8
+                    visible: mediaCard.player !== null
+                    Text {
+                        text: "󰕾"
+                        color: Colors.text
+                        font.pixelSize: 16
+                    }
+
+                    Slider {
+                        id: playerVolumeSlider
+                        Layout.fillWidth: true
+                        from: 0
+                        to: 1.5
+                        stepSize: 0.01
+                        value: mediaCard.player?.volume ?? 0
+
+                        onMoved: {
+                            if (mediaCard.player) mediaCard.player.volume = value;
+                        }
+                        MouseArea {
+                            anchors.fill: parent
+                            acceptedButtons: Qt.NoButton
+                            onWheel: (wheel) => {
+                                let delta = wheel.angleDelta.y > 0 ? 0.05 : -0.05;
+                                mediaCard.player.volume = Math.min(1.5, Math.max(0, mediaCard.player.volume + delta));
+                                wheel.accepted = true;
+                            }
+                        } 
+
+                        background: Rectangle {
+                            x: playerVolumeSlider.leftPadding
+                            y: playerVolumeSlider.topPadding + playerVolumeSlider.availableHeight / 2 - height / 2
+                            width: playerVolumeSlider.availableWidth
+                            height: 4
+                            radius: 2
+                            color: Colors.border
+
+                            Rectangle {
+                                width: playerVolumeSlider.visualPosition * parent.width
+                                height: parent.height
+                                radius: 2
+                                color: Colors.workspaceactive
+                                
+                            }
+                            
+                        }
+                        handle: Rectangle {
+                            x: playerVolumeSlider.leftPadding + playerVolumeSlider.visualPosition * (playerVolumeSlider.availableWidth - width)
+                            y: playerVolumeSlider.topPadding + playerVolumeSlider.availableHeight / 2 - height / 2
+                            implicitWidth: 12
+                            implicitHeight: 12
+                            radius: 13
+                            color: Colors.background
+                            border.color: Colors.workspaceactive
+                        }
+ 
+                    
+                    }
+
+                    Text {
+                        text: Math.round((mediaCard.player?.volume ?? 0) * 100) + "%"
+                        color: Colors.text
+                        opacity: 0.7
+                        font.pixelSize: 10
+                        font.weight: Font.Bold
+                        Layout.preferredWidth: 32
+                    }
+                }
 
                 RowLayout {
                     Layout.alignment: Qt.AlignHCenter
@@ -505,7 +546,8 @@ Item {
                 spacing: 10
                 
                 property bool hasBtAdapter: Bluetooth.defaultAdapter !== null
-                property bool btOn: hasBtAdapter && Bluetooth.defaultAdapter.enabled
+                property bool btOn: hasBtAdapter && Bluetooth.defaultAdapter.state === BluetoothAdapterState.Enabled
+                property bool btChanging: hasBtAdapter && (Bluetooth.defaultAdapter.state === BluetoothAdapterState.Enabling || Bluetooth.defaultAdapter.state === BluetoothAdapterState.Disabling)
                 property bool caffeineOn: false
                 property bool gameOn: false
                 property bool netOn: Networking.connectivity === NetworkConnectivity.Full
@@ -652,9 +694,8 @@ Item {
                             
                             MouseArea {
                                 anchors.fill: parent; cursorShape: Qt.PointingHandCursor
-                                enabled: quickSettings.hasBtAdapter
+                                enabled: quickSettings.hasBtAdapter && !quickSettings.btChanging
                                 onClicked: {
-                                    if (!Bluetooth.defaultAdapter) return;
                                     Bluetooth.defaultAdapter.enabled = !Bluetooth.defaultAdapter.enabled;
                                 }
                             }
@@ -949,26 +990,26 @@ Item {
 
                 Process {
                     id: netProc
-                    command: ["python3", "-c", "
-with open('/proc/net/dev', 'r') as f:
-    for line in f:
-        if ':' not in line:
-            continue
-        name, values = line.split(':', 1)
-        name = name.strip()
-        if name == 'lo' or name.startswith(('docker', 'veth', 'br-')):
-            continue
-        try:
-            with open('/sys/class/net/' + name + '/operstate') as state:
-                if state.read().strip() != 'up':
-                    continue
-        except OSError:
-            continue
-        parts = values.split()
-        if len(parts) >= 9:
-            print(parts[0], parts[8])
-            break
-"] 
+                    command: ["sh", "-c", "
+                        awk -F ': *' '
+                            NR > 2 {
+                                name = $1
+                                gsub(/^ +| +$/, \"\", name)
+                                if (name == \"lo\" || name ~ /^(docker|veth|br-)/) next
+                                stateFile = \"/sys/class/net/\" name \"/operstate\"
+                                getline state < stateFile
+                                close(stateFile)
+                                if (state != \"up\") next
+                                data = $2
+                                gsub(/^ +/, \"\", data)
+                                split(data, values, /[[:space:]]+/)
+                                if (length(values) >= 9) {
+                                    print values[1], values[9]
+                                    exit
+                                }
+                            }
+                        ' /proc/net/dev
+                    "]
                     stdout: StdioCollector {
                         onStreamFinished: {
                             let parts = text.trim().split(/\s+/);
@@ -1004,7 +1045,7 @@ with open('/proc/net/dev', 'r') as f:
                 }
 
                 Timer {
-                    interval: 1000
+                    interval: SettingsService.networkInterval
                     running: root.isOpen && SettingsService.enableNetworkMonitor
                     repeat: true
                     triggeredOnStart: true

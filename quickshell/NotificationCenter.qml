@@ -82,7 +82,7 @@ Item {
                                 anchors.fill: parent
                                 hoverEnabled: true 
                                 cursorShape: Qt.PointingHandCursor
-                                onClicked: NotificationManager.silent = !NotificationManager.silent
+                                onClicked: SettingsService.doNotDisturb = !SettingsService.doNotDisturb
                             }
                         }
 

@@ -67,19 +67,7 @@ PanelWindow {
                     return;
                 }
 
-                let timeout = 6000; 
-                if (notif.notification) {
-                    let urg = notif.notification.urgency;
-                    let expireMs = notif.notification.expireTimeout;
-
-                    if (expireMs !== undefined && expireMs >= 0) {
-                        timeout = expireMs; 
-                    } 
-                    else {
-                        if (urg === NotificationUrgency.Critical) timeout = 0; 
-                        else if (urg === NotificationUrgency.Low) timeout = 5000; 
-                    }
-                }
+                const timeout = NotificationManager.popupTimeout(notif);
                 if (timeout > 0 && (now - state.start) >= timeout) {
                     notif.popup = false;
                     changed = true;

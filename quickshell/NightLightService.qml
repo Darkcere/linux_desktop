@@ -6,6 +6,9 @@ import Quickshell
 Item {
     id: service
 
+    // Settings signals can fire before all persisted values have been restored.
+    property bool _settingsReady: false
+
     // Expose settings globally
     property alias temperature: nlSettings.temperature
     property alias scheduleEnabled: nlSettings.scheduleEnabled
@@ -14,15 +17,17 @@ Item {
 
     Settings {
         id: nlSettings
+        location: "file://" + (Quickshell.env("XDG_CONFIG_HOME") || Quickshell.env("HOME") + "/.config") + "/quickshell/settings.ini"
         category: "NightLight"
-        property int temperature
-        property bool scheduleEnabled
-        property string startTime 
-        property string endTime 
+        property int temperature: 4000
+        property bool scheduleEnabled: false
+        property string startTime: "20:00"
+        property string endTime: "07:00"
     }
 
     // Centralized command execution
     function applyNightLight(onlyIfRunning) {
+        if (!service._settingsReady || !SettingsService.enableNightLight) return;
         let temp = Math.round(service.temperature);
         let cmd = onlyIfRunning 
             ? "if pgrep -x hyprsunset >/dev/null; then pkill -x hyprsunset || true; sleep 0.1; nohup hyprsunset -t " + temp + " >/dev/null 2>&1 & disown; fi"
@@ -32,6 +37,7 @@ Item {
     }
     
     function stopNightLight() {
+        temperatureDebounce.stop();
         Quickshell.execDetached({ command: ["bash", "-c", "pkill -x hyprsunset"] });
     }
     
@@ -39,7 +45,7 @@ Item {
     property bool _isNightActive: false
 
     function checkSchedule() {
-        if (!service.scheduleEnabled) return;
+        if (!service._settingsReady || !service.scheduleEnabled || !SettingsService.enableNightLight) return;
         
         let d = new Date();
         let currentMins = d.getHours() * 60 + d.getMinutes();
@@ -76,10 +82,34 @@ Item {
         onTriggered: checkSchedule()
     }
 
+    onStartTimeChanged: checkSchedule()
+    onEndTimeChanged: checkSchedule()
+    onTemperatureChanged: {
+        if (service._settingsReady && SettingsService.enableNightLight) temperatureDebounce.restart();
+    }
+    Timer {
+        id: temperatureDebounce
+        interval: 200
+        onTriggered: service.applyNightLight(true)
+    }
+    Connections {
+        target: SettingsService
+        function onEnableNightLightChanged() {
+            if (!SettingsService.enableNightLight) {
+                service.stopNightLight();
+                service._isNightActive = false;
+            } else service.checkSchedule();
+        }
+    }
+
     // Run the check immediately when the singleton boots or the schedule is toggled
-    Component.onCompleted: checkSchedule()
+    Component.onCompleted: {
+        service._settingsReady = true;
+        checkSchedule();
+    }
     
     onScheduleEnabledChanged: {
+        if (!service._settingsReady) return;
         if (scheduleEnabled) {
             checkSchedule();
         } else {

@@ -166,6 +166,8 @@ Item {
 
     Process {
         id: fetchAppsProcess
+        command: [Quickshell.env("HOME") + "/.config/quickshell/app-scanner/target/release/caelestia-app-scanner"]
+        /*
         command: [
             "python3", "-c",
             "import os, json, glob, shlex\n" +
@@ -208,7 +210,7 @@ Item {
             "process_files(desktop_paths)\n" +
             "\n" +
             "print(json.dumps(apps))"
-        ]
+        ] */
         
         stdout: StdioCollector {
             onStreamFinished: {

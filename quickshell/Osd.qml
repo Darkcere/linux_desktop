@@ -10,8 +10,8 @@ PanelWindow {
     WlrLayershell.layer: WlrLayer.Overlay
     exclusionMode: ExclusionMode.Ignore
     
-    anchors { bottom: true }
-    margins { bottom: 120 }
+    anchors { bottom: !SettingsService.osdAtTop; top: SettingsService.osdAtTop }
+    margins { bottom: 120; top: 64 }
     
     implicitWidth: 240
     implicitHeight: 46
@@ -24,7 +24,7 @@ PanelWindow {
     property bool timerActive: false
     property bool osdReady: false   
 
-    property bool showOSD: displayMicMuted || timerActive
+    property bool showOSD: (SettingsService.osdPersistentMic && displayMicMuted) || timerActive
 
     property real displayVolume: AudioService.sink?.audio?.volume ?? 0
     property bool displayMuted: AudioService.sink?.audio?.muted ?? false
@@ -66,7 +66,7 @@ PanelWindow {
 
     Timer {
         id: osdTimer
-        interval: 2000 
+        interval: SettingsService.osdDuration 
         onTriggered: {
             timerActive = false
             if (osdWindow.displayMicMuted) {

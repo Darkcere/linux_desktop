@@ -1,7 +1,7 @@
 import QtQuick
 import Quickshell
 import Quickshell.Services.Mpris
-import Qt5Compat.GraphicalEffects
+import QtQuick.Effects
 import Quickshell.Widgets
 
 Rectangle {
@@ -9,7 +9,8 @@ Rectangle {
     implicitWidth: mainRow.implicitWidth
     implicitHeight: 24
     color: "transparent"
-    enabled: SettingsService.enableMedia && root.Window.visibility !== Window.Hidden
+    property bool mediaEnabled: SettingsService.enableMedia
+    enabled: mediaEnabled && root.Window.visibility !== Window.Hidden
     property bool isDashboardopen: false
     // 💡 THE FIX: Track the last used player asynchronously to avoid QML Binding Loop errors!
     property string lastPlayerName: ""
@@ -75,19 +76,16 @@ Rectangle {
                         anchors.fill: parent
                         opacity: root.playing ? 1.0 : 0.7
                         
-                        RotationAnimator {
+                        NumberAnimation {
+                            id: spinnerAnimation
                             target: spinnerItem
+                            property: "rotation"
                             from: 0
                             to: 360
                             duration: 13000 
                             loops: Animation.Infinite
-                            running: true 
+                            running: root.mediaEnabled
                             paused: !root.playing 
-                        }
-
-                        Rectangle {
-                            id: maskRect
-                            width: 22; height: 22; radius: 11; visible: false
                         }
 
                         Loader {
@@ -97,16 +95,18 @@ Rectangle {
 
                         Component {
                             id: artImageComp
-                            Image {
-                                source: root.albumArt
-                                fillMode: Image.PreserveAspectCrop
-                                asynchronous: true
-                                
-                                sourceSize.width: 44
-                                sourceSize.height: 44
-                                
-                                layer.enabled: true
-                                layer.effect: OpacityMask { maskSource: maskRect }
+                            ClippingRectangle {
+                                radius: 11
+                                color: "transparent"
+
+                                Image {
+                                    anchors.fill: parent
+                                    source: root.albumArt
+                                    fillMode: Image.PreserveAspectCrop
+                                    asynchronous: true
+                                    sourceSize.width: 44
+                                    sourceSize.height: 44
+                                }
                             }
                         }
 

@@ -28,6 +28,7 @@ Singleton {
         property int historyPriority: 0
         property string replaceKey: ""
         property var localActionHandlers: ({})
+        property int popupDuration: -1
         property Timer timer
 
         property string cachedAppIcon: ""
@@ -127,12 +128,15 @@ Singleton {
         }
     }
 
-    property bool silent: false
+    readonly property bool silent: SettingsService.doNotDisturb
+    property bool gameMode: false
     property list<Notif> list: []
     property int maxLiveNotifications: 200
-    property int maxPopupNotifications: 5
+    property int maxPopupNotifications: SettingsService.notificationPopupLimit
     property var popupList: list.filter(notif => notif.popup)
-    property bool popupInhibited: silent || !SettingsService.enableNotificationPopups
+    property bool popupInhibited: silent || gameMode || !SettingsService.enableNotificationPopups
+    onPopupInhibitedChanged: if (popupInhibited) hideAllPopups()
+
     property var totalCounts: ({}) 
 
     Component { id: notifComponent; Notif {} }
@@ -141,6 +145,7 @@ Singleton {
     // 💡 THE FIX 1: Native async settings cache instead of FileView!
     Settings {
         id: notifSettings
+        location: "file://" + (Quickshell.env("XDG_CONFIG_HOME") || Quickshell.env("HOME") + "/.config") + "/quickshell/notification-history.ini"
         category: "CaelestiaNotifications"
         property string cachedJSON: "[]"
     }
@@ -149,21 +154,28 @@ Singleton {
     Timer {
         id: saveDebounce
         interval: 1000 // Waits 1 second after the LAST notification to stringify/save
-        onTriggered: {
-            const limitedList = limitNotificationsPerSummary(root.list);
-            notifSettings.cachedJSON = stringifyList(limitedList);
-        }
+        onTriggered: root.persistNotifications()
     }
 
     Connections {
         target: SettingsService
+        function onCacheNotificationsChanged() {
+            saveDebounce.stop();
+            root.persistNotifications();
+        }
         function onEnableNotificationPopupsChanged() {
             if (!SettingsService.enableNotificationPopups) root.hideAllPopups();
         }
     }
 
+    function persistNotifications() {
+        notifSettings.cachedJSON = SettingsService.cacheNotifications
+            ? stringifyList(limitNotificationsPerSummary(root.list)) : "[]";
+        notifSettings.sync();
+    }
+
     function saveNotifications() {
-        saveDebounce.restart();
+        if (SettingsService.cacheNotifications) saveDebounce.restart();
     }
 
     function stringifyList(list) {
@@ -212,13 +224,22 @@ Singleton {
         trimLiveNotifications();
     }
 
+    function popupTimeout(notif) {
+        if (notif.notification) {
+            if (notif.notification.urgency === NotificationUrgency.Critical) return 0;
+            if (notif.notification.expireTimeout >= 0) return notif.notification.expireTimeout;
+        }
+        return notif.popupDuration >= 0 ? notif.popupDuration : SettingsService.notificationDuration;
+    }
+
     function showPopup(notif, interval) {
         if (!notif || root.popupInhibited) return;
 
+        notif.popupDuration = interval;
         notif.popup = true;
         notif.timer = notifTimerComponent.createObject(root, {
             "id": notif.id,
-            "interval": interval
+            "interval": root.popupTimeout(notif)
         });
 
         const activePopups = root.list.filter(item => item && item.popup);
@@ -252,6 +273,10 @@ Singleton {
     }
 
     function loadNotifications() {
+        if (!SettingsService.cacheNotifications) {
+            persistNotifications();
+            return;
+        }
         try {
             const data = JSON.parse(notifSettings.cachedJSON === "" ? "[]" : notifSettings.cachedJSON);
             root.list = data.map(jsonToNotif);
@@ -350,7 +375,7 @@ Singleton {
 
             Qt.callLater(() => {
                 appendNotification(newNotifObject);
-                showPopup(newNotifObject, notification.expireTimeout < 0 ? 5000 : notification.expireTimeout);
+                showPopup(newNotifObject, notification.expireTimeout < 0 ? SettingsService.notificationDuration : notification.expireTimeout);
                 saveNotifications();
             });
 
@@ -387,7 +412,7 @@ Singleton {
 
         appendNotification(newNotifObject);
         if (!root.popupInhibited && options.popup !== false) {
-            showPopup(newNotifObject, options.expireTimeout || 5000);
+            showPopup(newNotifObject, options.expireTimeout ?? SettingsService.notificationDuration);
         }
         saveNotifications();
         root.notify(newNotifObject);

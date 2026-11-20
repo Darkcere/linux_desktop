@@ -3,7 +3,7 @@ import QtQuick
 import QtQuick.Controls 
 import QtCore 
 import Quickshell.Io 
-import Qt5Compat.GraphicalEffects
+import Quickshell.Widgets
 
 Item {
     
@@ -45,6 +45,26 @@ Item {
             let legacyPath = value.trim();
             return legacyPath === "" || legacyPath === "[]" ? ["~/Pictures/Wallpapers"] : [legacyPath];
         }
+    }
+
+    function expandPath(path) {
+        return path.startsWith("~/") ? Quickshell.env("HOME") + path.slice(1) : path;
+    }
+
+    function wallpaperFromPath(path, directory) {
+        let relativePath = path.startsWith(directory + "/") ? path.slice(directory.length + 1) : path;
+        let relativeDirectory = relativePath.includes("/") ? relativePath.slice(0, relativePath.lastIndexOf("/")) : "";
+        let directoryName = directory.split("/").pop() || directory;
+        let subfolder = relativeDirectory === "" ? directoryName : directoryName + "/" + relativeDirectory;
+        let fileName = path.split("/").pop();
+        let name = fileName.slice(0, fileName.lastIndexOf("."));
+
+        return {
+            "name": name,
+            "path": "file://" + path,
+            "rawPath": path,
+            "subfolder": subfolder
+        };
     }
 
     Timer {
@@ -154,48 +174,28 @@ Item {
 
     Process {
         id: fetchWallpapersProcess
-        command: [
-            "python3", "-c",
-            "import os, json, random\n" +
-            "import sys\n" +
-            "wps = []\n" +
-            "current_wall = ''\n" +
-            "wp_dirs = [os.path.expanduser(path) for path in json.loads(sys.argv[1])]\n" +
-            "link_path = os.path.expanduser('~/.current.wall')\n" +
-            "\n" +
-            "for wp_dir in wp_dirs:\n" +
-            "    if not os.path.isdir(wp_dir): continue\n" +
-            "    for root, dirs, files in os.walk(wp_dir):\n" +
-            "        if '.git' in dirs: dirs.remove('.git')\n" +
-            "        for f in files:\n" +
-            "            if f.lower().endswith(('.png', '.jpg', '.jpeg', '.webp', '.gif')):\n" +
-            "                path = os.path.join(root, f)\n" +
-            "                rel = os.path.relpath(path, wp_dir)\n" +
-            "                relative_dir = os.path.dirname(rel)\n" +
-            "                subfolder = os.path.basename(wp_dir) if not relative_dir else os.path.basename(wp_dir) + '/' + relative_dir\n" +
-            "                name = os.path.basename(path).rsplit('.', 1)[0]\n" +
-            "                wps.append({'name': name, 'path': 'file://' + path, 'rawPath': path, 'subfolder': subfolder})\n" +
-            "\n" +
-            "if os.path.exists(link_path):\n" +
-            "    current_wall = os.path.realpath(link_path)\n" +
-            "elif wps:\n" +
-            "    random_wp = random.choice(wps)\n" +
-            "    current_wall = random_wp['rawPath']\n" +
-            "    os.symlink(current_wall, link_path)\n" +
-            "\n" +
-            "print(json.dumps({'current': current_wall, 'wallpapers': wps}))",
-            JSON.stringify(pickerWindow.wallpaperDirectories)
-        ]
+        command: ["find"].concat(
+            pickerWindow.wallpaperDirectories.map(path => expandPath(path))
+        ).concat([
+            "-type", "d", "-name", ".git", "-prune", "-o",
+            "-regextype", "posix-extended", "-type", "f",
+            "-iregex", ".*\\.(png|jpg|jpeg|webp|gif)$", "-print"
+        ])
         stdout: StdioCollector {
             onStreamFinished: {
                 try {
-                    let data = JSON.parse(text);
-                    let fileCountChanged = (pickerWindow.allWallpapersData.length === 0 || 
-                                          pickerWindow.allWallpapersData.length !== (data.wallpapers.length + 1));
-                    let activeChanged = (data.current && data.current !== "" && 
-                                       data.current !== pickerWindow.activeWallpaperPath);
+                    let paths = text.split("\n").filter(path => path !== "");
+                    let freshArray = [];
 
-                    let freshArray = data.wallpapers;
+                    for (let directory of pickerWindow.wallpaperDirectories) {
+                        let expandedDirectory = expandPath(directory).replace(/\/$/, "");
+                        for (let path of paths) {
+                            if (path === expandedDirectory || path.startsWith(expandedDirectory + "/")) {
+                                freshArray.push(wallpaperFromPath(path, expandedDirectory));
+                            }
+                        }
+                    }
+
                     freshArray.sort((a, b) => a.name.localeCompare(b.name));
                     
                     freshArray.unshift({
@@ -204,14 +204,18 @@ Item {
                         "rawPath": "random_trigger",
                         "subfolder": "Surprise Me"
                     });
+
+                    if (!pickerWindow.activeWallpaperPath && freshArray.length > 1) {
+                        let initialWallpaper = freshArray[1];
+                        pickerWindow.activeWallpaperPath = initialWallpaper.rawPath;
+                        wallpaperSettings.cachedActive = initialWallpaper.rawPath;
+                        Quickshell.execDetached({
+                            command: ["ln", "-sf", initialWallpaper.rawPath, Quickshell.env("HOME") + "/.current.wall"]
+                        });
+                    }
                     
                     pickerWindow.allWallpapersData = freshArray;
                     
-                    if (activeChanged) {
-                        pickerWindow.activeWallpaperPath = data.current;
-                        wallpaperSettings.cachedActive = data.current;
-                    }
-
                     if (currentWallpapers.length === 0) {
                         pickerWindow.rollRandomWallpaper();
                     }
@@ -271,22 +275,17 @@ Item {
 
     Process {
         id: folderEntriesProcess
-        command: [
-            "python3", "-c",
-            "import json, os, sys\n" +
-            "path = os.path.abspath(os.path.expanduser(sys.argv[1]))\n" +
-            "entries = []\n" +
-            "try:\n" +
-            "    entries = [{'name': name, 'path': os.path.join(path, name)} for name in sorted(os.listdir(path), key=str.lower) if os.path.isdir(os.path.join(path, name))]\n" +
-            "except OSError:\n" +
-            "    pass\n" +
-            "print(json.dumps(entries))",
-            folderBrowserPath
-        ]
+        command: ["find", expandPath(folderBrowserPath), "-mindepth", "1", "-maxdepth", "1", "-type", "d", "-print"]
         stdout: StdioCollector {
             onStreamFinished: {
                 try {
-                    pickerWindow.folderEntries = JSON.parse(text);
+                    pickerWindow.folderEntries = text.split("\n")
+                        .filter(path => path !== "")
+                        .sort((a, b) => a.localeCompare(b))
+                        .map(path => ({
+                            "name": path.split("/").pop(),
+                            "path": path
+                        }));
                 } catch (error) {
                     pickerWindow.folderEntries = [];
                 }
@@ -637,38 +636,25 @@ Item {
                         color: (wpMouseArea.containsMouse || wallpaperGrid.currentIndex === index) ? Qt.rgba(Colors.workspaceactive.r, Colors.workspaceactive.g, Colors.workspaceactive.b, 0.2) : "transparent"
                         radius: 8
                         
-                        Rectangle {
-                            id: thumbMask
+                        ClippingRectangle {
                             anchors.fill: parent
                             radius: 8
-                            visible: false
-                        }
-                        
-                        Image {
-                            id: thumbImg
-                            anchors.fill: parent
-                            
-                            // 💡 THE FIX: Just use .path directly, no "file://" prefix needed!
-                            source: modelData.rawPath === "random_trigger" 
-                                ? (pickerWindow.stagedRandomEntry ? pickerWindow.stagedRandomEntry.path : "")
-                                : modelData.path
-                            
-                            fillMode: Image.PreserveAspectCrop
-                            asynchronous: true 
-                            cache: true 
-                            
-                            sourceSize.width: 128
-                            sourceSize.height: 128
-                            
-                            visible: false
-                        }
-                        
-                        OpacityMask {
-                            anchors.fill: parent
-                            source: thumbImg
-                            maskSource: thumbMask
+                            color: "transparent"
                             opacity: (wpMouseArea.containsMouse || wallpaperGrid.currentIndex === index || modelData.rawPath === pickerWindow.activeWallpaperPath) ? 1.0 : 0.6
                             Behavior on opacity { NumberAnimation { duration: 150 } }
+
+                            Image {
+                                id: thumbImg
+                                anchors.fill: parent
+                                source: modelData.rawPath === "random_trigger"
+                                    ? (pickerWindow.stagedRandomEntry ? pickerWindow.stagedRandomEntry.path : "")
+                                    : modelData.path
+                                fillMode: Image.PreserveAspectCrop
+                                asynchronous: true
+                                cache: true
+                                sourceSize.width: 128
+                                sourceSize.height: 128
+                            }
                         }
 
                         Rectangle {
@@ -747,42 +733,30 @@ Item {
                         height: parent.height - 70 
                         color: "transparent"
 
-                        Rectangle {
-                            id: largeMask
+                        ClippingRectangle {
                             anchors.fill: parent
                             radius: 6
-                            visible: false
-                        }
+                            color: "transparent"
 
-                        Image {
-                            id: largeImg
-                            anchors.fill: parent
-                            source: {
-                                if (pickerWindow.currentWallpapers.length === 0 || pickerWindow.selectedIndex < 0) return "";
-                                
-                                let item = pickerWindow.currentWallpapers[pickerWindow.selectedIndex];
-                                if (!item) return "";
-                                
-                                if (item.rawPath === "random_trigger") {
-                                    // 💡 THE FIX: Just use .path directly!
-                                    return pickerWindow.stagedRandomEntry ? pickerWindow.stagedRandomEntry.path : "";
+                            Image {
+                                id: largeImg
+                                anchors.fill: parent
+                                source: {
+                                    if (pickerWindow.currentWallpapers.length === 0 || pickerWindow.selectedIndex < 0) return "";
+
+                                    let item = pickerWindow.currentWallpapers[pickerWindow.selectedIndex];
+                                    if (!item) return "";
+
+                                    if (item.rawPath === "random_trigger")
+                                        return pickerWindow.stagedRandomEntry ? pickerWindow.stagedRandomEntry.path : "";
+                                    return item.path;
                                 }
-                                return item.path;
+                                fillMode: Image.PreserveAspectFit
+                                asynchronous: true
+                                cache: true
+                                sourceSize.width: 256
+                                sourceSize.height: 256
                             }
-                            fillMode: Image.PreserveAspectFit
-                            asynchronous: true
-                            cache: true
-                            
-                            sourceSize.width: 256
-                            sourceSize.height: 256
-                            
-                            visible: false
-                        }
-
-                        OpacityMask {
-                            anchors.fill: parent
-                            source: largeImg
-                            maskSource: largeMask
                             visible: largeImg.source !== ""
                         }
                     }
@@ -849,33 +823,22 @@ Item {
                     width: 65
                     height: 39
                     color: "transparent"
-                    
-                    Rectangle {
-                        id: bottomMask
+
+                    ClippingRectangle {
                         anchors.fill: parent
                         radius: 4
-                        visible: false
-                    }
-                    
-                    Image {
-                        id: bottomImg
-                        anchors.fill: parent
-                        source: pickerWindow.activeWallpaperPath ? ("file://" + pickerWindow.activeWallpaperPath) : ""
-                        fillMode: Image.PreserveAspectCrop
-                        asynchronous: true
-                        cache: true
-                        
-                        // 💡 THE FIX: Integer bounds mapping
-                        sourceSize.width: 64
-                        sourceSize.height: 64
-                        
-                        visible: false
-                    }
+                        color: "transparent"
 
-                    OpacityMask {
-                        anchors.fill: parent
-                        source: bottomImg
-                        maskSource: bottomMask
+                        Image {
+                            id: bottomImg
+                            anchors.fill: parent
+                            source: pickerWindow.activeWallpaperPath ? ("file://" + pickerWindow.activeWallpaperPath) : ""
+                            fillMode: Image.PreserveAspectCrop
+                            asynchronous: true
+                            cache: true
+                            sourceSize.width: 64
+                            sourceSize.height: 64
+                        }
                     }
                 }
                 

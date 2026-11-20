@@ -2,9 +2,10 @@ import Quickshell
 import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls
-import Qt5Compat.GraphicalEffects 
+import QtQuick.Effects
 import Quickshell.Wayland
 import Quickshell.Io
+import Quickshell.Widgets
 import Quickshell.Services.Mpris
 import Quickshell.Services.Pam
 
@@ -72,7 +73,7 @@ Scope {
 
             Rectangle {
                 anchors.fill: parent
-                color: "black"
+                color: "white"
             }
 
             Item {
@@ -82,30 +83,12 @@ Scope {
                 property real revealProgress: 0.0 
 
                 // ==========================================
-                // 💡 THE DROPLET MASK SHAPE
-                // ==========================================
-                Rectangle {
-                    id: dropletMask
-                    visible: false 
-                    
-                    width: 200 + (screenRoot.width - 200) * screenRoot.revealProgress
-                    height: 40 + (screenRoot.height - 40) * screenRoot.revealProgress
-                    x: (screenRoot.width / 2) - (width / 2)
-                    y: 0
-                    radius: 100 * (1 - screenRoot.revealProgress)
-                    color: "black" 
-                }
-
-                // ==========================================
                 // 💡 THE REVEALED LOCKSCREEN CONTENT
                 // ==========================================
                 Item {
                     id: maskedContent
                     anchors.fill: parent
-                    layer.enabled: true
-                    layer.effect: OpacityMask {
-                        maskSource: dropletMask
-                    }
+                    opacity: screenRoot.revealProgress
 
                     Rectangle {
                         anchors.fill: parent
@@ -150,12 +133,11 @@ Scope {
                                         font.weight: Font.Bold
                                         
                                         layer.enabled: true
-                                        layer.effect: DropShadow {
-                                            transparentBorder: true
-                                            color: Qt.rgba(0, 0, 0, 0.5)
-                                            radius: 12
-                                            samples: 25
-                                            verticalOffset: 4
+                                        layer.effect: MultiEffect {
+                                            shadowEnabled: true
+                                            shadowColor: Qt.rgba(0, 0, 0, 0.5)
+                                            shadowBlur: 0.5
+                                            shadowVerticalOffset: 4
                                         }
                                     }
                                     
@@ -190,16 +172,18 @@ Scope {
                                         width: 180 
                                         height: 180
                                         
-                                        Rectangle { id: pfpMask; anchors.fill: parent; radius: 90; visible: false }
-                                        
-                                        Image {
-                                            id: profilePic
+                                        ClippingRectangle {
                                             anchors.fill: parent
-                                            source: "file:///home/" + (Quickshell.env("USER") || "duarte") + "/.face.icon"
-                                            fillMode: Image.PreserveAspectCrop
-                                            asynchronous: true
-                                            layer.enabled: true
-                                            layer.effect: OpacityMask { maskSource: pfpMask }
+                                            radius: 90
+                                            color: "transparent"
+
+                                            Image {
+                                                id: profilePic
+                                                anchors.fill: parent
+                                                source: "file:///home/" + (Quickshell.env("USER") || "duarte") + "/.face.icon"
+                                                fillMode: Image.PreserveAspectCrop
+                                                asynchronous: true
+                                            }
                                         }
 
                                         Rectangle {
@@ -344,10 +328,16 @@ Scope {
 
                                     Item {
                                         Layout.preferredWidth: 54; Layout.preferredHeight: 54
-                                        Rectangle { id: artMask; anchors.fill: parent; radius: 27; visible: false }
-                                        Image {
-                                            anchors.fill: parent; source: parent.parent.parent.player ? parent.parent.parent.player.trackArtUrl : ""
-                                            fillMode: Image.PreserveAspectCrop; layer.enabled: true; layer.effect: OpacityMask { maskSource: artMask }
+                                        ClippingRectangle {
+                                            anchors.fill: parent
+                                            radius: 27
+                                            color: "transparent"
+
+                                            Image {
+                                                anchors.fill: parent
+                                                source: parent.parent.parent.player ? parent.parent.parent.player.trackArtUrl : ""
+                                                fillMode: Image.PreserveAspectCrop
+                                            }
                                         }
                                         Rectangle { anchors.fill: parent; radius: 27; color: "transparent"; border.color: Qt.rgba(255,255,255,0.1); border.width: 1 }
                                         Text { anchors.centerIn: parent; text: "󰝚"; color: "white"; font.pixelSize: 20; opacity: 0.5; visible: parent.children[1].status !== Image.Ready }
@@ -478,18 +468,19 @@ Scope {
                             source: "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 400 400'><path d='M 200 360 C 50 200, 20 80, 200 40 C 380 80, 350 200, 200 360' fill='none' stroke='white' stroke-width='12' stroke-linecap='round'/><path d='M 200 300 C 100 180, 80 100, 200 80 C 320 100, 300 180, 200 300' fill='none' stroke='white' stroke-width='8' stroke-linecap='round'/><path d='M 200 150 L 230 200 L 200 250 L 170 200 Z' fill='white'/></svg>"
                         }
                         
-                        ColorOverlay {
+                        MultiEffect {
                             anchors.fill: rawGeassSvg
                             source: rawGeassSvg
-                            color: Colors.workspaceactive
+                            colorization: 1.0
+                            colorizationColor: Colors.workspaceactive
                         }
                         
                         layer.enabled: true
-                        layer.effect: DropShadow {
-                            color: Colors.workspaceactive
-                            radius: 35
-                            samples: 25
-                            transparentBorder: true
+                        layer.effect: MultiEffect {
+                            shadowEnabled: true
+                            shadowColor: Colors.workspaceactive
+                            shadowBlur: 0.8
+                            shadowOpacity: 1.0
                         }
                     }
                 }

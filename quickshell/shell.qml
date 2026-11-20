@@ -75,7 +75,7 @@ ShellRoot {
     property bool isGameMode: false
 
     onIsGameModeChanged: {
-        NotificationManager.silent = isGameMode;
+        NotificationManager.gameMode = isGameMode;
         if (isGameMode) {
             if (dropdownLoader.item) dropdownLoader.item.closeRequested();
             gc(); 
@@ -123,9 +123,20 @@ ShellRoot {
 
     function openSettings() {
         settingsWindowOpen = true;
+        if (settingsWindowLoader.item) settingsWindowLoader.item.activate();
         dropdownLoader.item?.closeRequested();
     }
     
+    IpcHandler {
+        target: "settings"
+        function open(): void { root.openSettings(); }
+        function close(): void { root.settingsWindowOpen = false; }
+        function toggle(): void {
+            if (root.settingsWindowOpen) root.settingsWindowOpen = false;
+            else root.openSettings();
+        }
+    }
+
     GlobalShortcut { name: "toggleDashboard"; onPressed: dropdownLoader.item?.toggleDashboard() }
     GlobalShortcut { name: "toggleTools"; onPressed: dropdownLoader.item?.toggleTools() }
     GlobalShortcut { name: "toggleSettings"; onPressed: root.openSettings() }
@@ -140,7 +151,6 @@ ShellRoot {
         onPressed: {
             var newState = !SettingsService.enableBar;
             SettingsService.enableBar = newState;
-            SettingsService.enableInactiveBar = newState;
         }
     }
     Connections {
@@ -181,7 +191,7 @@ ShellRoot {
     // Main Bar (Only on the actively focused screen)
     Loader { 
         id: barLoader
-        active: root.isBarActive && !root.realFullscreen && root.activeScreen
+        active: root.isBarActive && (!root.realFullscreen || !SettingsService.hideBarInFullscreen) && root.activeScreen
         sourceComponent: Component {
             Bar {
                 screen: root.activeScreen
@@ -195,14 +205,19 @@ ShellRoot {
             } 
         }
     }
-    // Dynamic Island Notch with custom MediaPlayer component
+    // The secondary bar has its own clock and media preferences.
     PanelWindow {
+        id: secondaryBar
+        readonly property bool mediaAllowed: SettingsService.enableInactiveBar && !root.isGameMode
+            && (SettingsService.secondaryBarMediaMode === 1
+                || (SettingsService.secondaryBarMediaMode === 2 && root.realFullscreen))
         // 💡 Target the specific unfocused screen object, not the whole array
         screen: root.inactiveScreen
 
-        // Only show if the bar is active and we actually HAVE an inactive screen 
-        // (meaning you have at least 2 monitors connected).
-        visible: SettingsService.enableInactiveBar && root.inactiveScreen && (root.inactiveScreen.name !== Hyprland.focusedMonitor?.name)
+        // The secondary bar can stay enabled while the main bar is hidden.
+        visible: SettingsService.enableInactiveBar && root.inactiveScreen
+            && root.inactiveScreen.name !== Hyprland.focusedMonitor?.name
+            && (SettingsService.secondaryBarShowClock || notchContainer.hasMedia)
         
         anchors { top: true; left: false; right: false; bottom: false } 
         WlrLayershell.layer: WlrLayer.Top
@@ -214,9 +229,11 @@ ShellRoot {
         Item {
             id: notchContainer
             
-            property bool hasMedia: mediaLoader.status === Loader.Ready && mediaLoader.item && mediaLoader.item.visible
+            property bool hasMedia: mediaLoader.status === Loader.Ready && mediaLoader.item && mediaLoader.item.player !== null
             
-            width: hasMedia ? userClock.width + mediaLoader.width + 32 : userClock.width + 32
+            width: (SettingsService.secondaryBarShowClock ? userClock.width : 0)
+                + (hasMedia ? mediaLoader.width : 0)
+                + (SettingsService.secondaryBarShowClock && hasMedia ? 6 : 0) + 32
             height: Math.max(30, userClock.height + 12, userClock.implicitHeight + 12)
             clip: true 
             
@@ -238,21 +255,22 @@ ShellRoot {
                 Clock {
                     id: userClock
                     anchors.verticalCenter: parent.verticalCenter
-                    showSeconds: !notchContainer.hasMedia
+                    visible: SettingsService.secondaryBarShowClock
+                    use24Hour: SettingsService.secondaryClockUse24Hour
+                    defaultShowSeconds: SettingsService.secondaryClockShowSeconds
+                    showDate: SettingsService.secondaryClockShowDate
                 }
                 
                 Loader {
                     id: mediaLoader
                     anchors.verticalCenter: parent.verticalCenter
-                    visible: root.realFullscreen && !root.isGameMode
-                    // 🚨 If you want the Media Player to ALSO stay visible during fullscreen, 
-                    // completely delete this "active" line below. 
-                    // Leaving it here means it shrinks to just the clock during fullscreen.
-                    active: root.realFullscreen && !root.isGameMode
-                    
+                    active: secondaryBar.mediaAllowed
+                    visible: notchContainer.hasMedia
+
                     sourceComponent: Component {
                         Mediaplayer {
-                            // internal Mediaplayer component
+                            mediaEnabled: true
+                            visible: player !== null
                         }
                     }
                 }
@@ -281,7 +299,7 @@ ShellRoot {
         sourceComponent: Component {
             NotificationPopup {
                 targetScreen: (!root.realFullscreen) ? root.activeScreen : root.inactiveScreen
-                isBarVisible: !root.realFullscreen && root.isBarActive && !dropdownLoader.item?.isOpen
+                isBarVisible: root.isBarActive && (!root.realFullscreen || !SettingsService.hideBarInFullscreen) && !dropdownLoader.item?.isOpen
                 dropdownOffset: root.isRightMenuOpen ? ((dropdownLoader.item?.currentDropHeight ?? 0) + 10) : 0
             }
         }
@@ -309,7 +327,7 @@ ShellRoot {
         sourceComponent: Component {
             DropdownWindow {
                 screen: dropdownLoader.trackedScreen
-                isBarVisible: !root.realFullscreen && root.isBarActive
+                isBarVisible: root.isBarActive && (!root.realFullscreen || !SettingsService.hideBarInFullscreen)
                 isGameMode: root.isGameMode
             }
         }

@@ -18,23 +18,6 @@ hl.layer_rule({
 hl.layer_rule({
   match   = { namespace = "popups" },
   no_anim = true,
-})-- Blur and disable animations for lockscreen
-hl.layer_rule({
-  match   = { namespace = "lockscreen" },
-  blur    = true,
-  no_anim = true,
-})
-
--- Disable animations for quickshell
-hl.layer_rule({
-  match   = { namespace = "quickshell" },
-  no_anim = true,
-})
-
--- Disable animations for popups
-hl.layer_rule({
-  match   = { namespace = "popups" },
-  no_anim = true,
 })
 
 hl.monitor({
@@ -236,6 +219,9 @@ hl.bind("code:172", hl.dsp.exec_cmd("playerctl play-pause"))
 hl.bind("code:171", hl.dsp.exec_cmd("playerctl next"))
 hl.bind("code:173", hl.dsp.exec_cmd("playerctl previous"))
 hl.bind(mainMod .. " + SHIFT + P", hl.dsp.window.pseudo())
+hl.env("TERMINAL", "foot")
+hl.env("EDITOR", "nvim")
+hl.env("VISUAL", "nvim")
 hl.env("CLUTTER_BACKEND", "wayland")
 hl.env("XDG_CURRENT_DESKTOP", "Hyprland")
 hl.env("XDG_SESSION_DESKTOP", "Hyprland")
@@ -352,6 +338,9 @@ hl.config({
             contrast = 1,
             brightness = 1,
         },
+        wobble={
+          enabled = true,
+        },
         rounding = 5,
         shadow = {
             enabled = true,
@@ -388,13 +377,10 @@ hl.config({
         focus_on_activate = 1,
         on_focus_under_fullscreen = true,
         middle_click_paste = false,
-        vrr = 3,
+        vrr = 0,
     },
     render = {
         direct_scanout = 2,
-    },
-    debug = {
-        vfr = true,
     },
 })
 

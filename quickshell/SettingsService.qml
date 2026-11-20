@@ -3,10 +3,12 @@ pragma Singleton
 import QtQuick
 import QtCore
 import Quickshell
+import Quickshell.Io
 
 QtObject {
     property Settings store: Settings {
         id: settingsStore
+        location: "file://" + (Quickshell.env("XDG_CONFIG_HOME") || Quickshell.env("HOME") + "/.config") + "/quickshell/settings.ini"
         category: "CaelestiaFeatures"
 
         property bool enableBar: true
@@ -14,6 +16,7 @@ QtObject {
         property bool enableWallpaper: true
         property bool enableMedia: true
         property bool enableVisualizer: true
+        property bool cacheNotifications: true
         property bool enableNotifications: true
         property bool enableNotificationPopups: true
         property bool enableTray: true
@@ -32,6 +35,26 @@ QtObject {
         property bool enableWallpaperPicker: true
         property bool enableAudioMenu: true
         property bool enableLockScreen: true
+        property bool clockUse24Hour: true
+        property bool clockShowSeconds: false
+        property bool clockShowDate: false
+        property bool hideBarInFullscreen: true
+        property bool doNotDisturb: false
+        property int notificationDuration: 6000
+        property int notificationPopupLimit: 5
+        property int osdDuration: 2000
+        property bool osdAtTop: false
+        property bool osdPersistentMic: true
+        property int statsInterval: 2500
+        property int networkInterval: 1000
+        property bool mainBarShowClock: true
+        property bool mainBarShowMedia: true
+        property bool secondaryBarShowClock: true
+        property bool secondaryClockUse24Hour: true
+        property bool secondaryClockShowSeconds: false
+        property bool secondaryClockShowDate: false
+        property int secondaryBarMediaMode: 2
+        property bool barSettingsMigrated: false
         property bool legacyMigrated: false
     }
 
@@ -40,6 +63,7 @@ QtObject {
     property alias enableWallpaper: settingsStore.enableWallpaper
     property alias enableMedia: settingsStore.enableMedia
     property alias enableVisualizer: settingsStore.enableVisualizer
+    property alias cacheNotifications: settingsStore.cacheNotifications
     property alias enableNotifications: settingsStore.enableNotifications
     property alias enableNotificationPopups: settingsStore.enableNotificationPopups
     property alias enableTray: settingsStore.enableTray
@@ -59,32 +83,52 @@ QtObject {
     property alias enableAudioMenu: settingsStore.enableAudioMenu
     property alias enableLockScreen: settingsStore.enableLockScreen
 
+    property alias clockUse24Hour: settingsStore.clockUse24Hour
+    property alias clockShowSeconds: settingsStore.clockShowSeconds
+    property alias clockShowDate: settingsStore.clockShowDate
+    property alias hideBarInFullscreen: settingsStore.hideBarInFullscreen
+    property alias doNotDisturb: settingsStore.doNotDisturb
+    property alias notificationDuration: settingsStore.notificationDuration
+    property alias notificationPopupLimit: settingsStore.notificationPopupLimit
+    property alias osdDuration: settingsStore.osdDuration
+    property alias osdAtTop: settingsStore.osdAtTop
+    property alias osdPersistentMic: settingsStore.osdPersistentMic
+    property alias statsInterval: settingsStore.statsInterval
+    property alias networkInterval: settingsStore.networkInterval
+
+    property alias mainBarShowClock: settingsStore.mainBarShowClock
+    property alias mainBarShowMedia: settingsStore.mainBarShowMedia
+    property alias secondaryBarShowClock: settingsStore.secondaryBarShowClock
+    property alias secondaryClockUse24Hour: settingsStore.secondaryClockUse24Hour
+    property alias secondaryClockShowSeconds: settingsStore.secondaryClockShowSeconds
+    property alias secondaryClockShowDate: settingsStore.secondaryClockShowDate
+    property alias secondaryBarMediaMode: settingsStore.secondaryBarMediaMode
+
     Component.onCompleted: {
-        if (settingsStore.legacyMigrated) return;
+        if (settingsStore.barSettingsMigrated) return;
+        settingsStore.secondaryClockUse24Hour = settingsStore.clockUse24Hour;
+        settingsStore.secondaryClockShowSeconds = settingsStore.clockShowSeconds;
+        settingsStore.secondaryClockShowDate = settingsStore.clockShowDate;
+        settingsStore.mainBarShowMedia = settingsStore.enableMedia;
+        settingsStore.barSettingsMigrated = true;
+    }
 
-        try {
-            const path = Quickshell.env("HOME") + "/.config/quickshell/shell_settings.json";
-            const xhr = new XMLHttpRequest();
-            xhr.onreadystatechange = function() {
-                if (xhr.readyState !== 4) return;
-
-                try {
-                    if (xhr.status === 200 || xhr.status === 0) {
-                        const legacy = JSON.parse(xhr.responseText);
-                        if (legacy.enableBar !== undefined) settingsStore.enableBar = legacy.enableBar;
-                        if (legacy.enableOsd !== undefined) settingsStore.enableOsd = legacy.enableOsd;
-                    }
-                } catch (error) {
-                    console.log("No legacy feature settings found.");
-                }
-
-                settingsStore.legacyMigrated = true;
-            };
-            xhr.open("GET", "file://" + path, true);
-            xhr.send();
-        } catch (error) {
-            console.log("No legacy feature settings found.");
+    // FileView can read legacy local preferences without enabling QML's XMLHttpRequest access.
+    property FileView legacySettings: FileView {
+        path: (Quickshell.env("XDG_CONFIG_HOME") || Quickshell.env("HOME") + "/.config") + "/quickshell/shell_settings.json"
+        printErrors: false
+        preload: !settingsStore.legacyMigrated
+        onLoaded: {
+            if (settingsStore.legacyMigrated) return;
+            try {
+                const legacy = JSON.parse(text());
+                if (typeof legacy.enableBar === "boolean") settingsStore.enableBar = legacy.enableBar;
+                if (typeof legacy.enableOsd === "boolean") settingsStore.enableOsd = legacy.enableOsd;
+            } catch (error) {
+                console.log("No valid legacy feature settings found.");
+            }
             settingsStore.legacyMigrated = true;
         }
+        onLoadFailed: settingsStore.legacyMigrated = true
     }
 }
