@@ -14,7 +14,11 @@ PanelWindow {
 
     WlrLayershell.layer: WlrLayer.Overlay
     WlrLayershell.namespace: "popups"
-    WlrLayershell.keyboardFocus: WlrKeyboardFocus.OnDemand
+    WlrLayershell.keyboardFocus: popupHover.hovered ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
+
+    HoverHandler {
+        id: popupHover
+    }
     
     property bool isBarVisible: true 
     
