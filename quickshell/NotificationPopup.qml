@@ -31,7 +31,7 @@ PanelWindow {
         right: 8 
     }
 
-    Behavior on margins.top { NumberAnimation { duration: 300; easing.type: Easing.OutQuart } }
+    Behavior on margins.top { enabled: !GameModeService.active; NumberAnimation { duration: 300; easing.type: Easing.OutQuart } }
 
     width: 348
     height: visualBox.height
@@ -100,7 +100,7 @@ PanelWindow {
         clip: true
         
         // Removed Behavior on height to completely eliminate layout thrashing lag
-        Behavior on opacity { NumberAnimation { duration: 200; easing.type: Easing.OutQuad } }
+        Behavior on opacity { enabled: !GameModeService.active; NumberAnimation { duration: 200; easing.type: Easing.OutQuad } }
 
         // Seamless Bridge (Reverted to perfectly mask top border)
         Rectangle {
@@ -126,11 +126,13 @@ PanelWindow {
             verticalLayoutDirection: ListView.BottomToTop
             
             displaced: Transition {
+                enabled: !GameModeService.active
                 NumberAnimation { properties: "y"; duration: 200; easing.type: Easing.OutQuart }
             }
             
             // Fast slide-down effect on the items instead of animating the box
             add: Transition {
+                enabled: !GameModeService.active
                 ParallelAnimation {
                     NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 200 }
                     NumberAnimation { property: "y"; from: -20; duration: 250; easing.type: Easing.OutQuart }
@@ -138,6 +140,7 @@ PanelWindow {
             }
             
             remove: Transition {
+                enabled: !GameModeService.active
                 ParallelAnimation {
                     NumberAnimation { property: "opacity"; to: 0; duration: 150 }
                     NumberAnimation { property: "scale"; to: 0.95; duration: 150 }
@@ -186,7 +189,7 @@ PanelWindow {
                     anchors.fill: parent
                     color: delegateHover.hovered ? Qt.rgba(Colors.text.r, Colors.text.g, Colors.text.b, 0.05) : "transparent"
                     radius: 8
-                    Behavior on color { ColorAnimation { duration: 100 } }
+                    Behavior on color { enabled: !GameModeService.active; ColorAnimation { duration: 100 } }
 
                     MouseArea {
                         id: mouseArea
@@ -271,7 +274,7 @@ PanelWindow {
                                         height: 20
                                         radius: 4
                                         color: closeMouseArea.containsMouse ? Colors.text : "transparent"
-                                        Behavior on color { ColorAnimation { duration: 100 } }
+                                        Behavior on color { enabled: !GameModeService.active; ColorAnimation { duration: 100 } }
 
                                         Text {
                                             anchors.centerIn: parent
@@ -394,7 +397,7 @@ PanelWindow {
                                     border.color: Colors.border
                                     border.width: 1
                                     radius: 6
-                                    Behavior on color { ColorAnimation { duration: 100 } }
+                                    Behavior on color { enabled: !GameModeService.active; ColorAnimation { duration: 100 } }
 
                                     Row {
                                         spacing: 6
@@ -415,7 +418,7 @@ PanelWindow {
                                             color: actionMouseArea.containsMouse ? Colors.background : Colors.text
                                             font.pixelSize: 12
                                             font.bold: true
-                                            Behavior on color { ColorAnimation { duration: 100 } }
+                                            Behavior on color { enabled: !GameModeService.active; ColorAnimation { duration: 100 } }
                                         }
                                     }
                                     

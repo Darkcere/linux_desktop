@@ -9,7 +9,7 @@ Item {
     implicitWidth: trayContentRow.width + 8
     implicitHeight: 24
     readonly property int itemCount: trayRepeater.count
-    required property var menuHandler
+    signal menuRequested(var trayItem)
     property bool traytooltip: true
     property Item hoveredItem: null
     property string hoveredTitle: ""
@@ -93,13 +93,13 @@ Item {
                 onClicked: (mouse) => {
                     if (mouse.button === Qt.LeftButton) {
                         if (modelData.onlyMenu && modelData.hasMenu) {
-                            trayContainerWrapper.menuHandler.toggleTrayMenu(modelData);
+                            trayContainerWrapper.menuRequested(modelData);
                         } else {
                             modelData.activate();
                         }
                     } else if (mouse.button === Qt.RightButton) {
                         if (modelData.hasMenu) {
-                            trayContainerWrapper.menuHandler.toggleTrayMenu(modelData);
+                            trayContainerWrapper.menuRequested(modelData);
                         }
                     }
                     mouse.accepted = true;

@@ -8,10 +8,11 @@ Row {
     // Using simple spacing on a basic Row is drastically faster than RowLayout
     spacing: 4 
     property bool audiotooltip: true
+    signal menuRequested()
     property color activeColor: AudioService.protectionTriggered ? Colors.workspaceurgent : Colors.text
     TapHandler {
         acceptedButtons: Qt.RightButton
-        onTapped: mainBarWindow.menuHandler.toggleAudio()
+        onTapped: root.menuRequested()
     }
     HoverHandler { id: moduleHover }
     property bool showSlider: moduleHover.hovered || volumeSlider.pressed

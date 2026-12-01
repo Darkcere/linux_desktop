@@ -58,8 +58,8 @@ Item {
                             radius: 6
                             color: NotificationManager.silent ? Colors.text : (dndMouseArea.containsMouse ? Colors.workspaceactive : "transparent")
                             
-                            Behavior on color { ColorAnimation { duration: 150 } }
-                            Behavior on width { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
+                            Behavior on color { enabled: !GameModeService.active; ColorAnimation { duration: 150 } }
+                            Behavior on width { enabled: !GameModeService.active; NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
 
                             Row {
                                 anchors.centerIn: parent
@@ -94,7 +94,7 @@ Item {
                             color: clearMouseArea.containsMouse ? Colors.workspaceactive : "transparent"
                             visible: root.hasNotifications
                             
-                            Behavior on color { ColorAnimation { duration: 150 } }
+                            Behavior on color { enabled: !GameModeService.active; ColorAnimation { duration: 150 } }
 
                             Text {
                                 anchors.centerIn: parent
@@ -176,12 +176,14 @@ Item {
                     visible: root.hasNotifications
 
                     remove: Transition {
+                        enabled: !GameModeService.active
                         ParallelAnimation {
                             NumberAnimation { property: "opacity"; to: 0; duration: 250; easing.type: Easing.OutQuart }
                             NumberAnimation { property: "scale"; to: 0.8; duration: 250; easing.type: Easing.OutQuart }
                         }
                     }
                     removeDisplaced: Transition {
+                        enabled: !GameModeService.active
                         NumberAnimation { property: "y"; duration: 250; easing.type: Easing.OutQuart }
                     }
 

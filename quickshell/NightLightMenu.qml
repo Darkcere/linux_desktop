@@ -137,6 +137,7 @@ Rectangle {
                     border.width: tempSlider.pressed ? 5 : 2
                     
                     Behavior on border.width {
+                        enabled: !GameModeService.active
                         NumberAnimation { duration: 150; easing.type: Easing.OutQuad }
                     }
                 }
@@ -183,7 +184,7 @@ Rectangle {
                             color: Colors.background
                             anchors.verticalCenter: parent.verticalCenter
                             x: NightLightService.scheduleEnabled ? parent.width - width - 2 : 2
-                            Behavior on x { NumberAnimation { duration: 150 } }
+                            Behavior on x { enabled: !GameModeService.active; NumberAnimation { duration: 150 } }
                         }
                         
                         MouseArea {

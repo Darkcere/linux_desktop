@@ -56,7 +56,7 @@ Rectangle {
                 HoverHandler { id: resetHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: root.monthOffset = 0 } // Click title to reset to current month
                 
-                ToolTip.visible: resetHover.hovered
+                ToolTip.visible: resetHover.hovered && !GameModeService.active
                 ToolTip.text: "Return to Today"
                 ToolTip.delay: 500
             }

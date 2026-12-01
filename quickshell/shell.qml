@@ -1,6 +1,7 @@
 import Quickshell
 import Quickshell.Hyprland
 import Quickshell.Wayland
+import Quickshell.Services.Mpris
 import QtQuick
 import Quickshell.Io
 import QtCore
@@ -11,24 +12,16 @@ ShellRoot {
         id: globalPolkitAgent
 
         onIsActiveChanged: {
-            if (isActive && dropdownLoader.item) {
-                dropdownLoader.item.openPolkit()
-            } else if (!isActive && dropdownLoader.item) {
-                dropdownLoader.item.closePolkit()
-            }
-        }
-    }
-    property var lockedScreen: null
-    Connections {
-        target: globalPolkitAgent
-        function onIsActiveChanged() {
-            if (globalPolkitAgent && globalPolkitAgent.isActive) {
+            if (isActive) {
                 root.lockedScreen = root.activeScreen;
+                root.openDropdown(menu => menu.openPolkit(), root.lockedScreen);
             } else {
+                root.dropdownWindow?.closePolkit();
                 root.lockedScreen = null;
             }
         }
     }
+    property ShellScreen lockedScreen: null
     property var _initNightLight: NightLightService
     Connections {
         target: Quickshell
@@ -45,13 +38,16 @@ ShellRoot {
     
     property bool isScreenLocked: false
 
-    Component.onCompleted: lockCheckProc.running = true
-
-    Timer {
-        interval: 250
-        running: !root.isScreenLocked
-        repeat: true
-        onTriggered: lockCheckProc.running = true
+    FileView {
+        id: lockMarker
+        path: "/tmp/qs_locked"
+        preload: true
+        watchChanges: true
+        printErrors: false
+        onFileChanged: reload()
+        onLoaded: {
+            if (!root.isScreenLocked) lockCheckProc.running = true;
+        }
     }
 
     Process {
@@ -72,24 +68,11 @@ ShellRoot {
         return active?.lastIpcObject?.fullscreen === 2;
     }
     
-    property bool isGameMode: false
+    readonly property bool isGameMode: GameModeService.active
 
-    onIsGameModeChanged: {
-        NotificationManager.gameMode = isGameMode;
-        if (isGameMode) {
-            if (dropdownLoader.item) dropdownLoader.item.closeRequested();
-            gc(); 
-        }
-    }
+    onIsGameModeChanged: if (isGameMode) gc()
 
-    IpcHandler {
-        target: "gamemode"
-        function set(state: bool): void {
-            root.isGameMode = state;
-        }
-    }
-    
-    property var activeScreen: {
+    readonly property ShellScreen activeScreen: {
         // Freeze screen tracking if Polkit is currently open
         if (root.lockedScreen) return root.lockedScreen;
 
@@ -98,17 +81,90 @@ ShellRoot {
         return screen || (Quickshell.screens.length > 0 ? Quickshell.screens[0] : null);
     }
 
-    property var inactiveScreen: {
-        // Derive inactive screen relative to current activeScreen rather than raw focus
-        let activeName = root.activeScreen?.name;
-        let screen = Quickshell.screens.find(s => s.name !== activeName);
-        return screen || root.activeScreen;
+    readonly property ShellScreen inactiveScreen: Quickshell.screens.find(screen => screen !== root.activeScreen) ?? null
+    readonly property ShellScreen mainBarScreen: SettingsService.mainBarMonitor === "inactive"
+        ? root.inactiveScreen ?? (secondaryBarLoader.active ? null : root.activeScreen) : root.activeScreen
+    readonly property ShellScreen secondaryBarScreen: SettingsService.secondaryBarMonitor === "active"
+        ? root.activeScreen : root.inactiveScreen
+    property bool barsHidden: false
+    readonly property bool secondaryBarEnabled: !root.barsHidden && SettingsService.enableInactiveBar
+        && root.canShowBarOn(root.secondaryBarScreen)
+    readonly property bool mainBarMediaAllowed: barLoader.active && root.mediaAllowedOn(root.mainBarScreen)
+    readonly property bool secondaryBarMediaAllowed: root.secondaryBarEnabled && root.mediaAllowedOn(root.secondaryBarScreen)
+    readonly property bool barMediaAvailable: (root.secondaryBarMediaAllowed || root.mainBarMediaAllowed)
+        && (Mpris.players.values?.some(player => !player.dbusName.includes("playerctld")) ?? false)
+    readonly property var secondaryBar: secondaryBarLoader.item
+    property DropdownWindow dropdownWindow: null
+    property ShellScreen dropdownScreen: null
+    readonly property ShellScreen menuScreen: root.dropdownWindow ? root.dropdownScreen : root.activeScreen
+    readonly property ShellScreen popupScreen: root.realFullscreen
+        ? root.inactiveScreen ?? root.activeScreen : root.activeScreen
+
+    function mediaAllowedOn(screen: ShellScreen): bool {
+        if (screen === null || root.isGameMode) return false;
+        const mode = screen === root.activeScreen ? SettingsService.activeBarMediaMode : SettingsService.inactiveBarMediaMode;
+        return mode === 1 || (mode === 2 && root.realFullscreen);
     }
 
-    property bool isRightMenuOpen: {
-        let menu = dropdownLoader.item;
-        if (!menu) return false;
-        return menu.isOpen && (menu.activeView === "tray" || menu.activeView === "audio" || menu.activeView === "notifications");
+    function isFullscreenOn(screen): bool {
+        if (!screen) return false;
+        if (screen.name === Hyprland.focusedMonitor?.name) return root.realFullscreen;
+        const workspace = Hyprland.monitorFor(screen)?.activeWorkspace;
+        return (workspace?.hasFullscreen ?? false)
+            && workspace.toplevels.values.some(window => window.lastIpcObject?.fullscreen === 2);
+    }
+
+    function canShowBarOn(screen: ShellScreen): bool {
+        return screen !== null && (!SettingsService.hideBarInFullscreen || !root.isFullscreenOn(screen));
+    }
+
+    onActiveScreenChanged: root.dismissDropdownOnScreenChange(root.activeScreen)
+    onMainBarScreenChanged: {
+        if (root.dropdownWindow === mainDropdownLoader.item) {
+            root.dismissDropdownOnScreenChange(root.mainBarScreen);
+        }
+    }
+    onSecondaryBarScreenChanged: {
+        if (root.dropdownWindow === secondaryDropdownLoader.item) {
+            root.dismissDropdownOnScreenChange(root.secondaryBarScreen);
+        }
+    }
+
+    function dismissDropdownOnScreenChange(screen) {
+        if (root.dropdownWindow?.keepLoaded && !root.dropdownWindow.isPolkitLocked && root.menuScreen !== screen) {
+            root.dropdownWindow.dismissImmediately();
+        }
+    }
+
+    function openDropdown(action, screen = root.activeScreen) {
+        if (!screen || root.dropdownWindow?.isPolkitLocked) return;
+
+        let menu = root.menuScreen === screen ? root.dropdownWindow : null;
+        if (!menu) {
+            root.dismissDropdownOnScreenChange(screen);
+            menu = screen === root.mainBarScreen ? mainDropdownLoader.item
+                : screen === root.secondaryBarScreen ? secondaryDropdownLoader.item : null;
+        }
+
+        if (!menu) {
+            dropdownLoader.targetScreen = screen;
+            dropdownLoader.active = true;
+            menu = dropdownLoader.item;
+        }
+
+        root.dropdownScreen = screen;
+        root.dropdownWindow = menu;
+        if (menu) action(menu);
+        root.releaseDropdown(menu);
+    }
+
+    function releaseDropdown(menu) {
+        if (!menu || menu.keepLoaded) return;
+        if (root.dropdownWindow === menu) {
+            root.dropdownWindow = null;
+            root.dropdownScreen = null;
+        }
+        if (dropdownLoader.item === menu) dropdownLoader.active = false;
     }
 
     property string wallpaperToken: ""
@@ -118,13 +174,18 @@ ShellRoot {
         Quickshell.execDetached({ command: ["bash", "-c", colorCmd] });
     }
     
-    property bool isBarActive: SettingsService.enableBar
     property bool settingsWindowOpen: false
+
+    function toggleBars() {
+        if (SettingsService.enableBar || SettingsService.enableInactiveBar) {
+            root.barsHidden = !root.barsHidden;
+        }
+    }
 
     function openSettings() {
         settingsWindowOpen = true;
         if (settingsWindowLoader.item) settingsWindowLoader.item.activate();
-        dropdownLoader.item?.closeRequested();
+        if (!root.dropdownWindow?.isPolkitLocked) root.dropdownWindow?.closeRequested();
     }
     
     IpcHandler {
@@ -137,25 +198,18 @@ ShellRoot {
         }
     }
 
-    GlobalShortcut { name: "toggleDashboard"; onPressed: dropdownLoader.item?.toggleDashboard() }
-    GlobalShortcut { name: "toggleTools"; onPressed: dropdownLoader.item?.toggleTools() }
+    GlobalShortcut { name: "toggleDashboard"; onPressed: root.openDropdown(menu => menu.toggleDashboard()) }
+    GlobalShortcut { name: "toggleTools"; onPressed: root.openDropdown(menu => menu.toggleTools()) }
     GlobalShortcut { name: "toggleSettings"; onPressed: root.openSettings() }
-    GlobalShortcut { name: "togglePowerMenu"; onPressed: dropdownLoader.item?.togglePowerMenu() }
-    GlobalShortcut { name: "toggleClipboard"; onPressed: dropdownLoader.item?.toggleClipboard() }
-    GlobalShortcut { name: "toggleLauncher"; onPressed: dropdownLoader.item?.toggleApps() }
-    GlobalShortcut { name: "toggleWallpaperPicker"; onPressed: dropdownLoader.item?.openWallpaperPicker() }
-    GlobalShortcut { name: "toggleAudioMenu"; onPressed: dropdownLoader.item?.toggleAudio() }
-    GlobalShortcut { name: "toggleNotifications"; onPressed: dropdownLoader.item?.toggleNotifications() }
+    GlobalShortcut { name: "togglePowerMenu"; onPressed: root.openDropdown(menu => menu.togglePowerMenu()) }
+    GlobalShortcut { name: "toggleClipboard"; onPressed: root.openDropdown(menu => menu.toggleClipboard()) }
+    GlobalShortcut { name: "toggleLauncher"; onPressed: root.openDropdown(menu => menu.toggleApps()) }
+    GlobalShortcut { name: "toggleWallpaperPicker"; onPressed: root.openDropdown(menu => menu.openWallpaperPicker()) }
+    GlobalShortcut { name: "toggleAudioMenu"; onPressed: root.openDropdown(menu => menu.toggleAudio()) }
+    GlobalShortcut { name: "toggleNotifications"; onPressed: root.openDropdown(menu => menu.toggleNotifications()) }
     GlobalShortcut {
         name: "toggleBar"
-        onPressed: {
-            var newState = !SettingsService.enableBar;
-            SettingsService.enableBar = newState;
-        }
-    }
-    Connections {
-        target: dropdownLoader.item
-        function onSettingsRequested() { root.openSettings(); }
+        onPressed: root.toggleBars()
     }
     IpcHandler {
         target: "wallpaper"
@@ -188,147 +242,112 @@ ShellRoot {
     }
     
     
-    // Main Bar (Only on the actively focused screen)
-    Loader { 
+    Loader {
         id: barLoader
-        active: root.isBarActive && (!root.realFullscreen || !SettingsService.hideBarInFullscreen) && root.activeScreen
+        active: !root.barsHidden && SettingsService.enableBar && root.canShowBarOn(root.mainBarScreen)
         sourceComponent: Component {
             Bar {
-                screen: root.activeScreen
-                menuHandler: dropdownLoader.item
-                isDropdownOpen: dropdownLoader.item?.isOpen ?? false
-                dropdownWidth: dropdownLoader.item?.currentDropWidth ?? 0
-                onToggleLauncherRequested: dropdownLoader.item?.toggleApps()
-                onToggleDashboardRequested: dropdownLoader.item?.toggleDashboard()
-                onTogglePowerRequested: dropdownLoader.item?.togglePowerMenu()
+                id: mainBar
+                screen: root.mainBarScreen
+                dropdownVisible: mainDropdownLoader.item?.keepLoaded ?? false
+                mergeProgress: mainDropdownLoader.item?.mainBarMergeProgress ?? 0
+                mergeRightAlignment: mainDropdownLoader.item?.mainBarMergeRightAlignment ?? 0
+                mergeSurface: mainDropdownLoader.item?.barSurface ?? null
+                showMedia: root.mainBarMediaAllowed && root.barMediaAvailable
+                onToggleLauncherRequested: root.openDropdown(menu => menu.toggleApps(), mainBar.screen)
+                onToggleDashboardRequested: root.openDropdown(menu => menu.toggleDashboard(), mainBar.screen)
+                onTogglePowerRequested: root.openDropdown(menu => menu.togglePowerMenu(), mainBar.screen)
+                onToggleAudioRequested: root.openDropdown(menu => menu.toggleAudio(), mainBar.screen)
+                onToggleNotificationsRequested: root.openDropdown(menu => menu.toggleNotifications(), mainBar.screen)
+                onToggleTrayRequested: trayItem => root.openDropdown(menu => menu.toggleTrayMenu(trayItem), mainBar.screen)
                 isGameMode: root.isGameMode
             } 
         }
     }
-    // The secondary bar has its own clock and media preferences.
-    PanelWindow {
-        id: secondaryBar
-        readonly property bool mediaAllowed: SettingsService.enableInactiveBar && !root.isGameMode
-            && (SettingsService.secondaryBarMediaMode === 1
-                || (SettingsService.secondaryBarMediaMode === 2 && root.realFullscreen))
-        // 💡 Target the specific unfocused screen object, not the whole array
-        screen: root.inactiveScreen
 
-        // The secondary bar can stay enabled while the main bar is hidden.
-        visible: SettingsService.enableInactiveBar && root.inactiveScreen
-            && root.inactiveScreen.name !== Hyprland.focusedMonitor?.name
-            && (SettingsService.secondaryBarShowClock || notchContainer.hasMedia)
-        
-        anchors { top: true; left: false; right: false; bottom: false } 
-        WlrLayershell.layer: WlrLayer.Top
-        
-        width: notchContainer.width
-        height: notchContainer.height
-        color: "transparent"
-
-        Item {
-            id: notchContainer
-            
-            property bool hasMedia: mediaLoader.status === Loader.Ready && mediaLoader.item && mediaLoader.item.player !== null
-            
-            width: (SettingsService.secondaryBarShowClock ? userClock.width : 0)
-                + (hasMedia ? mediaLoader.width : 0)
-                + (SettingsService.secondaryBarShowClock && hasMedia ? 6 : 0) + 32
-            height: Math.max(30, userClock.height + 12, userClock.implicitHeight + 12)
-            clip: true 
-            
-            Behavior on width { NumberAnimation { duration: 50; easing.type: Easing.OutExpo } }
-
-            Rectangle {
-                width: parent.width
-                height: parent.height + radius
-                y: -radius 
-                
-                color: Colors.background
-                radius: 12
+    Loader {
+        id: secondaryBarLoader
+        active: root.secondaryBarEnabled
+            && (SettingsService.secondaryBarShowClock || (root.secondaryBarMediaAllowed && root.barMediaAvailable))
+        sourceComponent: Component {
+            SecondaryBar {
+                targetScreen: root.secondaryBarScreen
+                isGameMode: root.isGameMode
+                showMedia: root.secondaryBarMediaAllowed && root.barMediaAvailable
+                mergeSurface: secondaryDropdownLoader.item?.barSurface ?? null
+                isMerged: secondaryDropdownLoader.item?.mergingSecondaryBar ?? false
+                compactClock: secondaryDropdownLoader.item?.compactSecondaryClock ?? false
             }
-            
-
-             Row{   
-                anchors.centerIn: parent
-                spacing: 6
-                Clock {
-                    id: userClock
-                    anchors.verticalCenter: parent.verticalCenter
-                    visible: SettingsService.secondaryBarShowClock
-                    use24Hour: SettingsService.secondaryClockUse24Hour
-                    defaultShowSeconds: SettingsService.secondaryClockShowSeconds
-                    showDate: SettingsService.secondaryClockShowDate
-                }
-                
-                Loader {
-                    id: mediaLoader
-                    anchors.verticalCenter: parent.verticalCenter
-                    active: secondaryBar.mediaAllowed
-                    visible: notchContainer.hasMedia
-
-                    sourceComponent: Component {
-                        Mediaplayer {
-                            mediaEnabled: true
-                            visible: player !== null
-                        }
-                    }
-                }
-             }
         }
     }
+
     Loader {
         id: popupsLoader
-        property var trackedScreen: root.activeScreen
-        
-        Timer {
-            id: popupsDebounce
-            interval: 150
-            onTriggered: {
-                if (popupsLoader.trackedScreen !== null) {
-                    popupsLoader.active = true;
-                }
-            }
-        }
-
-        onTrackedScreenChanged: {
-            active = false; 
-            popupsDebounce.restart(); 
-        }
-
+        active: root.popupScreen !== null && NotificationManager.popupList.length > 0
         sourceComponent: Component {
             NotificationPopup {
-                targetScreen: (!root.realFullscreen) ? root.activeScreen : root.inactiveScreen
-                isBarVisible: root.isBarActive && (!root.realFullscreen || !SettingsService.hideBarInFullscreen) && !dropdownLoader.item?.isOpen
-                dropdownOffset: root.isRightMenuOpen ? ((dropdownLoader.item?.currentDropHeight ?? 0) + 10) : 0
+                targetScreen: root.popupScreen
+                isBarVisible: barLoader.active && root.mainBarScreen === targetScreen
+                    && !(root.secondaryBar?.visible && root.secondaryBar.targetScreen === targetScreen)
+                    && !(root.menuScreen === targetScreen && root.dropdownWindow?.keepLoaded)
+                dropdownOffset: root.menuScreen === targetScreen && root.dropdownWindow?.keepLoaded && root.dropdownWindow.isRightAligned
+                    ? root.dropdownWindow.currentDropHeight + 10 : 0
             }
         }
     }
     
+    // Menus on the main bar's screen use this surface even while fullscreen hides the bar.
     Loader {
-        id: dropdownLoader
-        property var trackedScreen: root.activeScreen
-        
-        Timer {
-            id: dropdownDebounce
-            interval: 150
-            onTriggered: {
-                if (dropdownLoader.trackedScreen !== null) {
-                    dropdownLoader.active = true;
-                }
-            }
-        }
-
-        onTrackedScreenChanged: {
-            active = false;
-            dropdownDebounce.restart();
-        }
-
+        id: mainDropdownLoader
+        active: root.mainBarScreen !== null
         sourceComponent: Component {
             DropdownWindow {
-                screen: dropdownLoader.trackedScreen
-                isBarVisible: root.isBarActive && (!root.realFullscreen || !SettingsService.hideBarInFullscreen)
+                id: mainDropdown
+                // Dismiss the previous menu before moving its Wayland surface.
+                Binding on screen {
+                    value: root.mainBarScreen
+                    delayed: true
+                }
+                mainBarWidth: barLoader.item?.restingWidth ?? 0
+                mainBarInset: barLoader.item?.margins.left ?? 0
+                mainBarHeight: barLoader.item?.implicitHeight ?? 0
                 isGameMode: root.isGameMode
+                onSettingsRequested: root.openSettings()
+                onKeepLoadedChanged: if (!keepLoaded) Qt.callLater(root.releaseDropdown, mainDropdown)
+            }
+        }
+    }
+
+    Loader {
+        id: secondaryDropdownLoader
+        active: root.secondaryBarScreen !== null
+        sourceComponent: Component {
+            DropdownWindow {
+                id: secondaryDropdown
+                Binding on screen {
+                    value: root.secondaryBarScreen
+                    delayed: true
+                }
+                secondaryBarWidth: root.secondaryBar?.restingWidth ?? 0
+                secondaryBarHeight: root.secondaryBar?.implicitHeight ?? 0
+                isGameMode: root.isGameMode
+                onSettingsRequested: root.openSettings()
+                onKeepLoadedChanged: if (!keepLoaded) Qt.callLater(root.releaseDropdown, secondaryDropdown)
+            }
+        }
+    }
+
+    Loader {
+        id: dropdownLoader
+        property ShellScreen targetScreen: null
+        active: false
+        sourceComponent: Component {
+            DropdownWindow {
+                id: floatingDropdown
+                screen: dropdownLoader.targetScreen
+                isGameMode: root.isGameMode
+                onSettingsRequested: root.openSettings()
+                onKeepLoadedChanged: if (!keepLoaded) Qt.callLater(root.releaseDropdown, floatingDropdown)
             }
         }
     }
@@ -398,6 +417,7 @@ ShellRoot {
                         opacity: wallpaperContainer.useFront ? 1 : 0
                         
                         Behavior on opacity {
+                            enabled: !GameModeService.active
                             NumberAnimation { 
                                 duration: 500; 
                                 easing.type: Easing.InOutQuad 

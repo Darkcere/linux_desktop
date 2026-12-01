@@ -128,13 +128,12 @@ Singleton {
         }
     }
 
-    readonly property bool silent: SettingsService.doNotDisturb
-    property bool gameMode: false
+    readonly property bool silent: SettingsService.doNotDisturb || GameModeService.active
     property list<Notif> list: []
     property int maxLiveNotifications: 200
     property int maxPopupNotifications: SettingsService.notificationPopupLimit
     property var popupList: list.filter(notif => notif.popup)
-    property bool popupInhibited: silent || gameMode || !SettingsService.enableNotificationPopups
+    property bool popupInhibited: silent || !SettingsService.enableNotificationPopups
     onPopupInhibitedChanged: if (popupInhibited) hideAllPopups()
 
     property var totalCounts: ({}) 

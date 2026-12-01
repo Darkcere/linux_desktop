@@ -14,7 +14,7 @@ Item {
     width: ListView.view.width
     height: backgroundRect.height // Tracks the background height for smooth sliding
     
-    Behavior on height { NumberAnimation { duration: 300; easing.type: Easing.OutQuart } }
+    Behavior on height { enabled: !GameModeService.active; NumberAnimation { duration: 300; easing.type: Easing.OutQuart } }
 
     function resolveImage(imageStr, iconStr) {
         let src = imageStr ? imageStr.toString() : (iconStr ? iconStr.toString() : "");
@@ -88,7 +88,7 @@ Item {
                     border.color: Colors.border
                     border.width: 1
                     radius: 12
-                    Behavior on color { ColorAnimation { duration: 100 } }
+                    Behavior on color { enabled: !GameModeService.active; ColorAnimation { duration: 100 } }
                     
                     Row {
                         id: expandRow
@@ -126,7 +126,7 @@ Item {
                     anchors.verticalCenter: parent.verticalCenter
                     radius: 6
                     color: closeGroupMouse.containsMouse ? Colors.workspaceactive : "transparent"
-                    Behavior on color { ColorAnimation { duration: 100 } }
+                    Behavior on color { enabled: !GameModeService.active; ColorAnimation { duration: 100 } }
 
                     Text {
                         anchors.centerIn: parent
@@ -162,7 +162,7 @@ Item {
                 opacity: root.expanded ? 1 : 0
                 clip: true
                 
-                Behavior on opacity { NumberAnimation { duration: 200 } }
+                Behavior on opacity { enabled: !GameModeService.active; NumberAnimation { duration: 200 } }
 
                 Repeater {
                     model: groupData.notifications // Always feed data, we hide the parent wrapper
@@ -200,7 +200,7 @@ Item {
                             color: Colors.workspaceactive
                             opacity: groupMouse.containsMouse ? 0.10 : 0
                             radius: 8
-                            Behavior on opacity { NumberAnimation { duration: 150 } }
+                            Behavior on opacity { enabled: !GameModeService.active; NumberAnimation { duration: 150 } }
                         }
 
                         Rectangle {
@@ -303,7 +303,7 @@ Item {
                                             anchors.verticalCenter: parent.verticalCenter
                                             radius: 4
                                             color: closeIndMouse.containsMouse ? Colors.workspaceactive : "transparent"
-                                            Behavior on color { ColorAnimation { duration: 100 } }
+                                            Behavior on color { enabled: !GameModeService.active; ColorAnimation { duration: 100 } }
                         
                                             Text {
                                                 anchors.centerIn: parent
@@ -408,7 +408,7 @@ Item {
                                         border.color: Colors.border
                                         border.width: 1
                                         radius: 6
-                                        Behavior on color { ColorAnimation { duration: 100 } }
+                                        Behavior on color { enabled: !GameModeService.active; ColorAnimation { duration: 100 } }
 
                                         Text {
                                             anchors.centerIn: parent

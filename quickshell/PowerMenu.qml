@@ -82,7 +82,7 @@ Item {
                 border.width: 1
                 
                 // 🚀 UI POLISH: Smooth crossfades for the background
-                Behavior on color { ColorAnimation { duration: 150 } }
+                Behavior on color { enabled: !GameModeService.active; ColorAnimation { duration: 150 } }
 
                 Row {
                     anchors.fill: parent
@@ -97,7 +97,7 @@ Item {
                         anchors.verticalCenter: parent.verticalCenter
                         
                         // 🚀 UI POLISH: Smooth crossfades for the text
-                        Behavior on color { ColorAnimation { duration: 150 } }
+                        Behavior on color { enabled: !GameModeService.active; ColorAnimation { duration: 150 } }
                     }
                     
                     Text {
@@ -107,7 +107,7 @@ Item {
                         color: (powerMouseArea.containsMouse || powerWindow.selectedIndex === index) ? Colors.background : Colors.text
                         anchors.verticalCenter: parent.verticalCenter
                         
-                        Behavior on color { ColorAnimation { duration: 150 } }
+                        Behavior on color { enabled: !GameModeService.active; ColorAnimation { duration: 150 } }
                     }
                 }
 

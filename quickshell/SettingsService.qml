@@ -48,12 +48,13 @@ QtObject {
         property int statsInterval: 2500
         property int networkInterval: 1000
         property bool mainBarShowClock: true
-        property bool mainBarShowMedia: true
+        property int activeBarMediaMode: -1
+        property int inactiveBarMediaMode: -1
+        property string activeBar: ""
         property bool secondaryBarShowClock: true
         property bool secondaryClockUse24Hour: true
         property bool secondaryClockShowSeconds: false
         property bool secondaryClockShowDate: false
-        property int secondaryBarMediaMode: 2
         property bool barSettingsMigrated: false
         property bool legacyMigrated: false
     }
@@ -97,19 +98,42 @@ QtObject {
     property alias networkInterval: settingsStore.networkInterval
 
     property alias mainBarShowClock: settingsStore.mainBarShowClock
-    property alias mainBarShowMedia: settingsStore.mainBarShowMedia
+    property alias activeBarMediaMode: settingsStore.activeBarMediaMode
+    property alias inactiveBarMediaMode: settingsStore.inactiveBarMediaMode
+    readonly property string mainBarMonitor: settingsStore.activeBar === "secondary" ? "inactive" : "active"
+    readonly property string secondaryBarMonitor: settingsStore.activeBar === "secondary" ? "active" : "inactive"
     property alias secondaryBarShowClock: settingsStore.secondaryBarShowClock
     property alias secondaryClockUse24Hour: settingsStore.secondaryClockUse24Hour
     property alias secondaryClockShowSeconds: settingsStore.secondaryClockShowSeconds
     property alias secondaryClockShowDate: settingsStore.secondaryClockShowDate
-    property alias secondaryBarMediaMode: settingsStore.secondaryBarMediaMode
+
+    function setBarMonitor(secondary: bool, monitor: string): void {
+        settingsStore.activeBar = secondary === (monitor === "active") ? "secondary" : "main";
+    }
 
     Component.onCompleted: {
+        if (settingsStore.activeBarMediaMode === -1) {
+            const previous = settingsStore.value("mainBarShowMedia", settingsStore.enableMedia);
+            settingsStore.activeBarMediaMode = String(previous) === "true" ? 1 : 0;
+        }
+        if (settingsStore.inactiveBarMediaMode === -1) {
+            const previous = Number(settingsStore.value("secondaryBarMediaMode", 2));
+            settingsStore.inactiveBarMediaMode = [0, 1, 2].includes(previous) ? previous : 2;
+        }
+
+        if (settingsStore.activeBar === "") {
+            // Keep the visible bar on its previous monitor when loading independent settings.
+            if (!settingsStore.enableBar && settingsStore.enableInactiveBar) {
+                setBarMonitor(true, settingsStore.value("secondaryBarMonitor", "inactive"));
+            } else {
+                setBarMonitor(false, settingsStore.value("mainBarMonitor", "active"));
+            }
+        }
+
         if (settingsStore.barSettingsMigrated) return;
         settingsStore.secondaryClockUse24Hour = settingsStore.clockUse24Hour;
         settingsStore.secondaryClockShowSeconds = settingsStore.clockShowSeconds;
         settingsStore.secondaryClockShowDate = settingsStore.clockShowDate;
-        settingsStore.mainBarShowMedia = settingsStore.enableMedia;
         settingsStore.barSettingsMigrated = true;
     }
 

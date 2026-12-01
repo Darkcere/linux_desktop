@@ -55,7 +55,7 @@ Rectangle {
                     RotationAnimation on rotation {
                         loops: Animation.Infinite
                         from: 0; to: 360; duration: 1000
-                        running: scanBtn.isScanning
+                        running: scanBtn.isScanning && !GameModeService.active
                         
                         onRunningChanged: {
                             if (!running) scanIcon.rotation = 0;

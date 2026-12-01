@@ -1,10 +1,10 @@
 {
-    "background": "#111413",
+    "background": "#101416",
     "workspaceurgent": "#ff8678",
-    "workspaceactive": "#00cebe",
-    "border": "#92d2ca",
-    "workspace": "#009b8f",
-    "text": "#92d2ca",
-    "secondary": "#b2ccc7",
-    "outline": "#899391"
+    "workspaceactive": "#00a2df",
+    "border": "#7cd1fb",
+    "workspace": "#007dac",
+    "text": "#7cd1fb",
+    "secondary": "#accbdd",
+    "outline": "#899298"
 }

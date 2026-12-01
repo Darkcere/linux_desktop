@@ -12,10 +12,12 @@ Rectangle {
     property bool mediaEnabled: SettingsService.enableMedia
     enabled: mediaEnabled && root.Window.visibility !== Window.Hidden
     property bool isDashboardopen: false
-    // 💡 THE FIX: Track the last used player asynchronously to avoid QML Binding Loop errors!
     property string lastPlayerName: ""
-    onPlayerChanged: {
-        if (player) root.lastPlayerName = player.dbusName;
+    onPlayerChanged: Qt.callLater(root.rememberPlayer)
+
+    function rememberPlayer() {
+        const name = root.player?.dbusName;
+        if (name && name !== root.lastPlayerName) root.lastPlayerName = name;
     }
 
     property var player: {
@@ -84,7 +86,7 @@ Rectangle {
                             to: 360
                             duration: 13000 
                             loops: Animation.Infinite
-                            running: root.mediaEnabled
+                            running: root.mediaEnabled && !GameModeService.active
                             paused: !root.playing 
                         }
 
@@ -143,7 +145,7 @@ Rectangle {
                         visible: opacity > 0
                         opacity: active ? 1.0 : 0.0
                         
-                        Behavior on opacity { NumberAnimation { duration: 150 } }
+                        Behavior on opacity { enabled: !GameModeService.active; NumberAnimation { duration: 150 } }
                         
                         sourceComponent: Component {
                             Rectangle {
@@ -171,12 +173,13 @@ Rectangle {
             }
         }
 
-        Cavavisualizer {
-            // 💡 THE FIX: Explicitly center vertically
+        Loader {
             anchors.verticalCenter: parent.verticalCenter
             anchors.verticalCenterOffset: -1
             z: -1
-            visible: SettingsService.enableVisualizer
+            active: root.mediaEnabled && SettingsService.enableVisualizer && !GameModeService.active
+            visible: active
+            sourceComponent: Cavavisualizer {}
         }
         
         Text {

@@ -1,4 +1,5 @@
 singleton NightLightService NightLightService.qml
+singleton GameModeService GameModeService.qml
 singleton Colors Colors.qml
 singleton AudioService AudioService.qml
 singleton NotificationManager NotificationManager.qml
@@ -8,6 +9,7 @@ NotificationPopup NotificationPopup.qml
 Dashboard Dashboard.qml
 NightLightMenu NightLightMenu.qml
 Bar Bar.qml
+SecondaryBar SecondaryBar.qml
 Osd Osd.qml
 DropdownWindow DropdownWindow.qml
 LockScreen LockScreen.qml

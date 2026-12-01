@@ -17,6 +17,7 @@ Scope {
     property bool isUnlocking: false 
     property string currentPassword: ""
     property int shakeTrigger: 0
+    readonly property bool animate: !GameModeService.active
 
     // 💡 NEW: Signal to tell shell.qml to destroy this component from memory
     signal unlocked()
@@ -49,7 +50,7 @@ Scope {
 
     Timer {
         id: unlockTimer
-        interval: 1200 
+        interval: root.animate ? 1200 : 0
         onTriggered: {
             root.isLocked = false;
             root.isUnlocking = false;
@@ -92,11 +93,11 @@ Scope {
 
                     Rectangle {
                         anchors.fill: parent
-                        color: Qt.rgba(0, 0, 0, 0.4) 
+                        color: root.animate ? Qt.rgba(0, 0, 0, 0.4) : Colors.background
                         
                         Image {
                             anchors.fill: parent
-                            source: "file:///home/" + (Quickshell.env("USER") || "duarte") + "/.current.wall"
+                            source: root.animate ? "file://" + Quickshell.env("HOME") + "/.current.wall" : ""
                             fillMode: Image.PreserveAspectCrop
                             asynchronous: true
                             z: -1 
@@ -123,16 +124,21 @@ Scope {
                                 ColumnLayout {
                                     Layout.alignment: Qt.AlignHCenter
                                     spacing: 5
+
+                                    SystemClock {
+                                        id: lockClock
+                                        precision: SystemClock.Minutes
+                                    }
                                     
                                     Text {
                                         id: timeText
                                         Layout.alignment: Qt.AlignHCenter
-                                        text: Qt.formatTime(new Date(), "HH:mm")
+                                        text: Qt.formatTime(lockClock.date, "HH:mm")
                                         color: "white"
                                         font.pixelSize: 100 
                                         font.weight: Font.Bold
                                         
-                                        layer.enabled: true
+                                        layer.enabled: root.animate
                                         layer.effect: MultiEffect {
                                             shadowEnabled: true
                                             shadowColor: Qt.rgba(0, 0, 0, 0.5)
@@ -144,23 +150,13 @@ Scope {
                                     Text {
                                         id: dateText
                                         Layout.alignment: Qt.AlignHCenter
-                                        text: Qt.formatDate(new Date(), "dddd, d MMMM")
+                                        text: Qt.formatDate(lockClock.date, "dddd, d MMMM")
                                         color: "white"
                                         font.pixelSize: 18 
                                         font.weight: Font.Medium
                                         opacity: 0.8
                                     }
                                     
-                                    Timer {
-                                        interval: 1000
-                                        running: root.isLocked
-                                        repeat: true
-                                        onTriggered: {
-                                            let d = new Date();
-                                            timeText.text = Qt.formatTime(d, "HH:mm");
-                                            dateText.text = Qt.formatDate(d, "dddd, d MMMM");
-                                        }
-                                    }
                                 }
 
                                 ColumnLayout {
@@ -217,8 +213,8 @@ Scope {
                                         border.color: root.isUnlocking ? Colors.workspaceactive : (passwordField.activeFocus ? Colors.workspaceactive : Qt.rgba(255, 255, 255, 0.15))
                                         border.width: 2
                                         
-                                        Behavior on x { NumberAnimation { duration: 100; easing.type: Easing.OutBounce } }
-                                        Behavior on border.color { ColorAnimation { duration: 150 } }
+                                        Behavior on x { enabled: !GameModeService.active; NumberAnimation { duration: 100; easing.type: Easing.OutBounce } }
+                                        Behavior on border.color { enabled: !GameModeService.active; ColorAnimation { duration: 150 } }
 
                                         Connections {
                                             target: root
@@ -242,7 +238,7 @@ Scope {
                                                     color: root.isUnlocking ? Colors.workspaceactive : "white"
                                                     opacity: root.isUnlocking ? 1.0 : 0.5
                                                     font.pixelSize: 16 
-                                                    Behavior on color { ColorAnimation { duration: 150 } }
+                                                    Behavior on color { enabled: !GameModeService.active; ColorAnimation { duration: 150 } }
                                                 }
                                             }
 
@@ -275,7 +271,7 @@ Scope {
                                             Rectangle {
                                                 width: 40; height: 40; radius: 20
                                                 color: root.isUnlocking ? Colors.workspaceactive : (passwordField.text.length > 0 ? Colors.workspaceactive : Qt.rgba(255, 255, 255, 0.1))
-                                                Behavior on color { ColorAnimation { duration: 150 } }
+                                                Behavior on color { enabled: !GameModeService.active; ColorAnimation { duration: 150 } }
                                                 
                                                 Text {
                                                     anchors.centerIn: parent
@@ -306,7 +302,7 @@ Scope {
                                         font.pixelSize: 13
                                         font.weight: Font.Medium
                                         opacity: 0
-                                        Behavior on opacity { NumberAnimation { duration: 200 } }
+                                        Behavior on opacity { enabled: !GameModeService.active; NumberAnimation { duration: 200 } }
                                     }
                                 }
                             } 
@@ -319,9 +315,9 @@ Scope {
                                 width: 360; height: 74; radius: 37
                                 color: Qt.rgba(0, 0, 0, 0.4); border.color: Qt.rgba(255, 255, 255, 0.1); border.width: 1
                                 
-                                property var player: Mpris.players.values.length > 0 ? Mpris.players.values[0] : null
+                                property var player: root.animate ? (Mpris.players.values[0] ?? null) : null
                                 opacity: player ? 1 : 0; visible: opacity > 0
-                                Behavior on opacity { NumberAnimation { duration: 300 } }
+                                Behavior on opacity { enabled: !GameModeService.active; NumberAnimation { duration: 300 } }
 
                                 RowLayout {
                                     anchors.fill: parent; anchors.margins: 10; spacing: 15
@@ -431,6 +427,7 @@ Scope {
                     id: geassVisuals
                     anchors.fill: parent
                     z: 100 
+                    visible: root.animate
                     
                     Rectangle {
                         id: geassTint
@@ -465,7 +462,7 @@ Scope {
                             sourceSize.width: 400
                             sourceSize.height: 400
                             visible: false 
-                            source: "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 400 400'><path d='M 200 360 C 50 200, 20 80, 200 40 C 380 80, 350 200, 200 360' fill='none' stroke='white' stroke-width='12' stroke-linecap='round'/><path d='M 200 300 C 100 180, 80 100, 200 80 C 320 100, 300 180, 200 300' fill='none' stroke='white' stroke-width='8' stroke-linecap='round'/><path d='M 200 150 L 230 200 L 200 250 L 170 200 Z' fill='white'/></svg>"
+                            source: root.animate ? "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 400 400'><path d='M 200 360 C 50 200, 20 80, 200 40 C 380 80, 350 200, 200 360' fill='none' stroke='white' stroke-width='12' stroke-linecap='round'/><path d='M 200 300 C 100 180, 80 100, 200 80 C 320 100, 300 180, 200 300' fill='none' stroke='white' stroke-width='8' stroke-linecap='round'/><path d='M 200 150 L 230 200 L 200 250 L 170 200 Z' fill='white'/></svg>" : ""
                         }
                         
                         MultiEffect {
@@ -475,7 +472,7 @@ Scope {
                             colorizationColor: Colors.workspaceactive
                         }
                         
-                        layer.enabled: true
+                        layer.enabled: root.animate
                         layer.effect: MultiEffect {
                             shadowEnabled: true
                             shadowColor: Colors.workspaceactive
@@ -489,7 +486,20 @@ Scope {
                 // 💡 DRAMATIC, SLOWED-DOWN ANIMATIONS
                 // ==========================================
                 
-                Component.onCompleted: introAnim.start()
+                function showImmediately() {
+                    revealProgress = 1;
+                    uiContainer.opacity = 1;
+                    uiContainer.scale = 1;
+                    uiContainer.y = 0;
+                    geassTint.opacity = 0;
+                    geassSigilContainer.opacity = 0;
+                    geassRing1.opacity = 0;
+                }
+
+                Component.onCompleted: {
+                    if (root.animate) introAnim.start();
+                    else showImmediately();
+                }
 
                 ParallelAnimation {
                     id: introAnim
@@ -533,8 +543,16 @@ Scope {
 
                 Connections {
                     target: root
+                    function onAnimateChanged() {
+                        if (!root.animate) {
+                            introAnim.stop();
+                            outroAnim.stop();
+                            screenRoot.showImmediately();
+                        }
+                    }
+
                     function onIsUnlockingChanged() {
-                        if (root.isUnlocking) {
+                        if (root.isUnlocking && root.animate) {
                             outroAnim.start()
                         }
                     }

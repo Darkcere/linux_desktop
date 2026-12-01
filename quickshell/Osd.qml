@@ -82,7 +82,8 @@ PanelWindow {
         width: osdWindow.isMicEvent ? 46 : 240
         height: 46
         
-        Behavior on width { 
+        Behavior on width {
+            enabled: !GameModeService.active
             NumberAnimation { duration: 150; easing.type: Easing.OutExpo } 
         }
 
@@ -92,12 +93,13 @@ PanelWindow {
         opacity: osdWindow.showOSD ? (osdWindow.displayMicMuted ? 0.8 : 0.9) : 0.0
         
         border.color: osdWindow.displayMicMuted ? osdWindow.colorMutedBorder : Colors.border
-        border.width: 2
-        radius: 6
+        border.width: GameModeService.active ? 1 : 2
+        radius: GameModeService.active ? 0 : 6
         clip: true 
         
         // 💡 Smooth fade in/out for the container
-        Behavior on opacity { 
+        Behavior on opacity {
+            enabled: !GameModeService.active
             NumberAnimation { duration: 150; easing.type: Easing.OutQuad } 
         }
 
@@ -108,7 +110,7 @@ PanelWindow {
             anchors.centerIn: parent
             opacity: !osdWindow.isMicEvent ? 1.0 : 0.0
             visible: opacity > 0
-            Behavior on opacity { NumberAnimation { duration: 150; easing.type: Easing.InOutQuad } }
+            Behavior on opacity { enabled: !GameModeService.active; NumberAnimation { duration: 150; easing.type: Easing.InOutQuad } }
 
             Text { 
                 id: speakerIcon
@@ -127,15 +129,15 @@ PanelWindow {
                 anchors.rightMargin: 12
                 anchors.verticalCenter: parent.verticalCenter
                 height: 8
-                radius: 4
+                radius: GameModeService.active ? 0 : 4
                 color: Colors.background
                 
                 Rectangle {
                     width: osdWindow.displayMuted ? 0 : (parent.width * osdWindow.displayVolume)
                     height: parent.height
-                    radius: 4
+                    radius: GameModeService.active ? 0 : 4
                     color: Colors.border
-                    Behavior on width { NumberAnimation { duration: 150; easing.type: Easing.OutQuad } }
+                    Behavior on width { enabled: !GameModeService.active; NumberAnimation { duration: 150; easing.type: Easing.OutQuad } }
                 }
             }
             
@@ -160,7 +162,7 @@ PanelWindow {
             text: osdWindow.displayMicMuted ? "" : ""
             color: Colors.text
             font.pixelSize: 22
-            Behavior on opacity { NumberAnimation { duration: 150; easing.type: Easing.InOutQuad } }
+            Behavior on opacity { enabled: !GameModeService.active; NumberAnimation { duration: 150; easing.type: Easing.InOutQuad } }
         }
     }
 }

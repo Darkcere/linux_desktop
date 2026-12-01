@@ -45,6 +45,9 @@ output_path = '~/.config/Vencord/themes/matugen-discord.css'
 [templates.qml]
 input_path = '~/.config/matugen/templates/colors_quickshell.json'
 output_path = '~/.config/quickshell/colors.json'
+[templates.luciole]
+input_path = "./templates/luciole.toml"
+output_path = "~/.config/luciole/colors.toml"
 [config.custom_colors.red]
 color = "#FF0000"
 blend = true

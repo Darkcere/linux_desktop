@@ -14,7 +14,6 @@ Item {
     property string currentMenuId: "menu_main"
     
     // Status trackers for the dynamic tags
-    property string statGamemode: "[Checking...]"
     property string statRec: "[Checking...]"
     property string statPrivacy: "[Checking...]"
     property string statLayoutWs: ""
@@ -74,9 +73,6 @@ Item {
     Process {
         id: fetchStatsProcess
         command: ["bash", "-c", `
-            gamemode_char=$(bash ~/.config/Ax-Shell/scripts/gamemode.sh check 2>/dev/null)
-            [[ "$gamemode_char" == "t" ]] && gamemode="[Enabled]" || gamemode="[Disabled]"
-            
             pgrep -f "[g]pu-screen-recorder" >/dev/null && rec="[LIVE]" || rec="[REC]"
             pgrep -f "[p]omodoro.sh" >/dev/null && pomo="[Timer On]" || pomo="[Timer Off]"
             
@@ -95,7 +91,6 @@ Item {
             
             cat <<EOF
             {
-                "gamemode": "$gamemode",
                 "rec": "$rec",
                 "privacy": "$privacy",
                 "layout_ws": "$lay_ws",
@@ -108,7 +103,6 @@ EOF
             onStreamFinished: {
                 try {
                     let data = JSON.parse(text);
-                    toolsWindow.statGamemode = data.gamemode;
                     toolsWindow.statRec = data.rec;
                     toolsWindow.statPrivacy = data.privacy;
                     toolsWindow.statLayoutWs = data.layout_ws;
@@ -140,10 +134,14 @@ EOF
             return;
         }
 
+        if (action === "gamemode") {
+            GameModeService.toggle();
+            return;
+        }
+
         let cmd = "";
         
         switch (action) {
-            case "gamemode": cmd = `bash ${scriptsDir}gamemode.sh &`; break;
             case "privacy": cmd = `hyprctl dispatch 'hl.dsp.window.set_prop({ window = "active", prop = "no_screen_share", value = "toggle" })'`; break;
             case "screenrecord": cmd = `nohup bash ${scriptsDir}screenrecord.sh > /dev/null 2>&1 & disown`; break;
             case "open_rec": cmd = `xdg-open "\${XDG_VIDEOS_DIR:-$HOME/Videos}/Recordings" &`; break;
@@ -220,7 +218,7 @@ EOF
             border.color: Colors.border
             border.width: 1
             
-            Behavior on color { ColorAnimation { duration: 150 } }
+            Behavior on color { enabled: !GameModeService.active; ColorAnimation { duration: 150 } }
 
             Row {
                 anchors.fill: parent
@@ -232,7 +230,7 @@ EOF
                     font.pixelSize: 18
                     color: (toolMouseArea.containsMouse || toolsList.currentIndex === index) ? Colors.background : Colors.text
                     anchors.verticalCenter: parent.verticalCenter
-                    Behavior on color { ColorAnimation { duration: 150 } }
+                    Behavior on color { enabled: !GameModeService.active; ColorAnimation { duration: 150 } }
                 }
                 
                 Text {
@@ -241,14 +239,17 @@ EOF
                     font.bold: true
                     color: (toolMouseArea.containsMouse || toolsList.currentIndex === index) ? Colors.background : Colors.text
                     anchors.verticalCenter: parent.verticalCenter
-                    Behavior on color { ColorAnimation { duration: 150 } }
+                    Behavior on color { enabled: !GameModeService.active; ColorAnimation { duration: 150 } }
                 }
             }
 
             // 🚀 THE FIX: QML dynamically evaluates this natively based on the action ID!
             Text {
                 text: {
-                    if (modelData.action === "gamemode") return toolsWindow.statGamemode;
+                    if (modelData.action === "gamemode") {
+                        if (GameModeService.busy) return "[Updating...]";
+                        return GameModeService.active ? "[Enabled]" : "[Disabled]";
+                    }
                     if (modelData.action === "screenrecord") return toolsWindow.statRec;
                     if (modelData.action === "privacy") return toolsWindow.statPrivacy;
                     if (modelData.action === "pomodoro") return toolsWindow.statPomodoro;
@@ -264,7 +265,7 @@ EOF
                 anchors.right: parent.right
                 anchors.rightMargin: 15
                 anchors.verticalCenter: parent.verticalCenter
-                Behavior on color { ColorAnimation { duration: 150 } }
+                Behavior on color { enabled: !GameModeService.active; ColorAnimation { duration: 150 } }
             }
 
             MouseArea {

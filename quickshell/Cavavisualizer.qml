@@ -14,7 +14,7 @@ Item {
     Process {
         id: cavaProc
         command: ["sh", "-c", "exec cava -p ~/.config/cava/quickshell.conf"]
-        running: SettingsService.enableVisualizer
+        running: SettingsService.enableVisualizer && !GameModeService.active
         
         stdout: SplitParser {
             splitMarker: "\n"

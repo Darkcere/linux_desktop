@@ -23,28 +23,41 @@ Pane {
     signal closeRequested()
     property string searchText: ""
     property string selectedSection: "Main bar"
-    readonly property var sections: ["Desktop", "Main bar", "Secondary bar", "Dashboard", "Notifications", "OSD", "Night light", "Modules"]
+    readonly property var sections: ["Desktop", "Main bar", "Secondary bar", "Bar media", "Dashboard", "Notifications", "OSD", "Night light", "Modules"]
     readonly property bool searching: searchText.trim().length > 0
 
     function row(section, label, description, key, kind = "toggle", defaultValue = true, options = [], service = "shell") {
         return { section, label, description, key, kind, defaultValue, options, service };
     }
 
+    readonly property var monitorOptions: [
+        { label: "Active monitor", value: "active" },
+        { label: "Inactive monitor", value: "inactive" }
+    ]
+
+    readonly property var barMediaOptions: [
+        { label: "Off", value: 0 },
+        { label: "Always", value: 1 },
+        { label: "When the active monitor is fullscreen", value: 2 }
+    ]
+
     readonly property var rows: [
-        row("Main bar", "Enable main bar", "Show the full top bar on the active monitor.", "enableBar"),
-        row("Main bar", "Hide in fullscreen", "Keep the main bar out of fullscreen applications.", "hideBarInFullscreen"),
+        row("Main bar", "Enable main bar", "Show the full top bar.", "enableBar"),
+        row("Main bar", "Monitor", "Changing this placement moves the secondary bar to the other monitor.", "mainBarMonitor", "choice", "active", monitorOptions),
+        row("Main bar", "Hide bars in fullscreen", "Hide each bar when an app is fullscreen on its monitor.", "hideBarInFullscreen"),
         row("Main bar", "Show clock", "Display the main bar's clock.", "mainBarShowClock"),
         row("Main bar", "24-hour clock", "Use 18:30 instead of 6:30 PM on the main bar.", "clockUse24Hour"),
         row("Main bar", "Show seconds", "Display seconds by default on the main bar.", "clockShowSeconds", "toggle", false),
         row("Main bar", "Show date", "Include the weekday and date on the main bar.", "clockShowDate", "toggle", false),
-        row("Main bar", "Media controls", "Show playback controls on the main bar.", "mainBarShowMedia"),
         row("Main bar", "System tray", "Show background application icons on the main bar.", "enableTray"),
-        row("Secondary bar", "Enable secondary bar", "Show the compact notch on the inactive monitor, independently of the main bar.", "enableInactiveBar"),
+        row("Secondary bar", "Enable secondary bar", "Show the compact bar independently of the main bar.", "enableInactiveBar"),
+        row("Secondary bar", "Monitor", "Changing this placement moves the main bar to the other monitor.", "secondaryBarMonitor", "choice", "inactive", monitorOptions),
         row("Secondary bar", "Show clock", "Display the secondary bar's clock.", "secondaryBarShowClock"),
         row("Secondary bar", "24-hour clock", "Use 18:30 instead of 6:30 PM on the secondary bar.", "secondaryClockUse24Hour"),
         row("Secondary bar", "Show seconds", "Display seconds by default on the secondary bar.", "secondaryClockShowSeconds", "toggle", false),
         row("Secondary bar", "Show date", "Include the weekday and date on the secondary bar.", "secondaryClockShowDate", "toggle", false),
-        row("Secondary bar", "Media controls", "Choose when playback controls appear on the secondary bar.", "secondaryBarMediaMode", "choice", 2, [{label:"Off",value:0},{label:"Always",value:1},{label:"When the active monitor is fullscreen",value:2}]),
+        row("Bar media", "Active monitor", "Choose when the bar on the focused monitor shows playback controls.", "activeBarMediaMode", "choice", 1, barMediaOptions),
+        row("Bar media", "Inactive monitor", "Choose when the bar on the other monitor shows playback controls.", "inactiveBarMediaMode", "choice", 2, barMediaOptions),
         row("Desktop", "Desktop wallpaper", "Render the wallpaper on each monitor.", "enableWallpaper"),
         row("Dashboard", "Media controls", "Show playback controls in the dashboard.", "enableMedia"),
         row("Desktop", "Audio visualizer", "Animate the Cava visualizer while audio is playing.", "enableVisualizer"),
@@ -81,7 +94,13 @@ Pane {
 
     function service(item) { return item.service === "night" ? NightLightService : SettingsService; }
     function value(item) { return service(item)[item.key]; }
-    function setValue(item, next) { service(item)[item.key] = next; }
+    function setValue(item, next) {
+        if (item.key === "mainBarMonitor" || item.key === "secondaryBarMonitor") {
+            SettingsService.setBarMonitor(item.key === "secondaryBarMonitor", next);
+        } else {
+            service(item)[item.key] = next;
+        }
+    }
     function filteredRows() {
         const query = searchText.trim().toLowerCase();
         return rows.filter(item => query ? (item.section + " " + item.label + " " + item.description).toLowerCase().includes(query) : item.section === selectedSection);
@@ -261,7 +280,7 @@ Pane {
                                         y: 4
                                         x: toggleControl.checked ? 22 : 4
                                         color: toggleControl.checked ? Colors.background : Colors.text
-                                        Behavior on x { NumberAnimation { duration: 120 } }
+                                        Behavior on x { enabled: !GameModeService.active; NumberAnimation { duration: 120 } }
                                     }
                                 }
                             }

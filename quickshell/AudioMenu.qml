@@ -66,8 +66,8 @@ Item {
                                         
             scale: (control.hovered || control.pressed) ? 1.25 : 1.0
             
-            Behavior on color { ColorAnimation { duration: 150 } }
-            Behavior on scale { NumberAnimation { duration: 150; easing.type: Easing.OutBack } }
+            Behavior on color { enabled: !GameModeService.active; ColorAnimation { duration: 150 } }
+            Behavior on scale { enabled: !GameModeService.active; NumberAnimation { duration: 150; easing.type: Easing.OutBack } }
         }
     }
     

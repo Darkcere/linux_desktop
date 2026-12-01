@@ -7,7 +7,9 @@ Text {
     property bool use24Hour: SettingsService.clockUse24Hour
     property bool defaultShowSeconds: SettingsService.clockShowSeconds
     property bool showDate: SettingsService.clockShowDate
-    property bool showSeconds: isDropdownOpen ? false : defaultShowSeconds
+    property bool compact: false
+    readonly property bool showDetails: !isDropdownOpen && !compact
+    readonly property bool showSeconds: !GameModeService.active && showDetails && (showTemporaryDetails || defaultShowSeconds)
     property bool showTemporaryDetails: false
     property bool tooltip: true
     property bool isDropdownOpen: false
@@ -21,16 +23,15 @@ Text {
         
         // OPTIMIZATION: Only wake the CPU every second IF we are actually displaying seconds!
         // Otherwise, let the CPU sleep for a full minute.
-        precision: (!root.isDropdownOpen && (root.showTemporaryDetails || root.showSeconds))
-            ? SystemClock.Seconds : SystemClock.Minutes
+        precision: root.showSeconds ? SystemClock.Seconds : SystemClock.Minutes
     }    
     
     text: {
         const timeFormat = root.use24Hour ? "HH:mm" : "h:mm";
         return Qt.formatDateTime(clock.date,
-            ((!root.isDropdownOpen && (root.showTemporaryDetails || root.showDate))
+            ((root.showDetails && (root.showTemporaryDetails || root.showDate))
                 ? "ddd, d MMM · " : "") + timeFormat
-            + ((!root.isDropdownOpen && (root.showTemporaryDetails || root.showSeconds)) ? ":ss" : "")
+            + (root.showSeconds ? ":ss" : "")
             + (root.use24Hour ? "" : " AP"));
     }
     color: Colors.text

@@ -641,7 +641,7 @@ Item {
                             radius: 8
                             color: "transparent"
                             opacity: (wpMouseArea.containsMouse || wallpaperGrid.currentIndex === index || modelData.rawPath === pickerWindow.activeWallpaperPath) ? 1.0 : 0.6
-                            Behavior on opacity { NumberAnimation { duration: 150 } }
+                            Behavior on opacity { enabled: !GameModeService.active; NumberAnimation { duration: 150 } }
 
                             Image {
                                 id: thumbImg
@@ -670,7 +670,7 @@ Item {
                             font.pixelSize: 42
                             visible: modelData.rawPath === "random_trigger"
                             opacity: (wpMouseArea.containsMouse || wallpaperGrid.currentIndex === index) ? 1.0 : 0.7
-                            Behavior on opacity { NumberAnimation { duration: 150 } }
+                            Behavior on opacity { enabled: !GameModeService.active; NumberAnimation { duration: 150 } }
                         }
 
                         Rectangle {

@@ -34,6 +34,8 @@ Rectangle {
     // 💡 Track active tab (false = Wi-Fi, true = VPN)
     // Defaults to true (VPNs) if wifiDevice is null, otherwise false (Wi-Fi)
     property bool isVpnTab: wifiDevice === null
+    onIsVpnTabChanged: if (isVpnTab && GameModeService.active) fetchVpnsProcess.running = true
+    Component.onCompleted: if (isVpnTab && GameModeService.active) fetchVpnsProcess.running = true
 
     // --- VPN PROPERTIES & DATA MODEL ---
     ListModel { id: vpnModel }
@@ -64,7 +66,7 @@ Rectangle {
     // Auto-refresh VPNs every 2 seconds ONLY when the VPN tab is open
     Timer {
         interval: 2000
-        running: netMenuRoot.isVpnTab
+        running: netMenuRoot.isVpnTab && !GameModeService.active
         repeat: true
         triggeredOnStart: true
         onTriggered: fetchVpnsProcess.running = true
@@ -132,7 +134,7 @@ Rectangle {
                             RotationAnimation on rotation {
                                 loops: Animation.Infinite
                                 from: 0; to: 360; duration: 1000
-                                running: scanProcess.running
+                                running: scanProcess.running && !GameModeService.active
                                 onRunningChanged: { if (!running) scanIcon.rotation = 0; }
                             }
                         }

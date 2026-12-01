@@ -41,6 +41,9 @@ Item {
 
     property bool enableBluetooth: SettingsService.enableBluetooth
     property bool enableNotifications: SettingsService.enableNotifications
+    readonly property bool showSystemStats: SettingsService.enableSystemStats
+    readonly property bool showNetworkMonitor: SettingsService.enableNetworkMonitor
+    readonly property bool showMedia: SettingsService.enableMedia
     // Live metrics properties
     property real cpuUsage: 0
     property real ramUsage: 0
@@ -51,7 +54,7 @@ Item {
     // 💡 Optimized Single Poll Timer (Queries CPU, RAM, Disk, and GPU all at once)
     Timer {
         interval: SettingsService.statsInterval
-        running: root.isOpen && SettingsService.enableSystemStats
+        running: root.isOpen && root.showSystemStats
         repeat: true
         triggeredOnStart: true
         onTriggered: {
@@ -80,17 +83,6 @@ Item {
             }
         }
     }
-    Process {
-        id: getGameState
-        command: ["bash", "-c", "bash ~/.config/Ax-Shell/scripts/gamemode.sh check"]
-        running: root.isOpen 
-        stdout: StdioCollector {
-            onStreamFinished: {
-                quickSettings.gameOn = (text.trim() === "t");
-            }
-        }
-    }
-
     Process {
         id: systemStatsProc
         command: ["sh", "-c", "
@@ -142,7 +134,7 @@ Item {
         // --- COLUMN 2: MEDIA PLAYER ---
         Rectangle {
             id: mediaCard
-            visible: SettingsService.enableMedia
+            visible: root.showMedia
             Layout.preferredWidth: 240
             Layout.fillHeight: true
             color: "transparent"
@@ -164,6 +156,7 @@ Item {
             }
 
             property var validPlayers: {
+                if (!root.showMedia) return [];
                 const rawList = Mpris.players.values;
                 if (!rawList) return [];
                 return rawList.filter(p => !p.dbusName.includes("playerctld"));
@@ -218,7 +211,7 @@ Item {
             Timer {
                 id: mediaTimer
                 interval: 250
-                running: root.isOpen && SettingsService.enableMedia && mediaCard.player !== null
+                running: root.isOpen && root.showMedia && mediaCard.player !== null
                 repeat: true
                 triggeredOnStart: true
                 
@@ -300,9 +293,10 @@ Item {
                             anchors.centerIn: parent
                             width: 110; height: 110
                             
-                            rotation: mediaCard.vinylRotation
+                            rotation: GameModeService.active ? 0 : mediaCard.vinylRotation
 
                             Behavior on rotation {
+                                enabled: !GameModeService.active
                                 NumberAnimation { duration: 250; easing.type: Easing.Linear }
                             }
 
@@ -549,7 +543,6 @@ Item {
                 property bool btOn: hasBtAdapter && Bluetooth.defaultAdapter.state === BluetoothAdapterState.Enabled
                 property bool btChanging: hasBtAdapter && (Bluetooth.defaultAdapter.state === BluetoothAdapterState.Enabling || Bluetooth.defaultAdapter.state === BluetoothAdapterState.Disabling)
                 property bool caffeineOn: false
-                property bool gameOn: false
                 property bool netOn: Networking.connectivity === NetworkConnectivity.Full
                 property bool wifiOn: Networking.wifiEnabled && Networking.wifiHardwareEnabled
                 
@@ -826,17 +819,16 @@ Item {
                 }
                 Rectangle { 
                     Layout.fillWidth: true; Layout.fillHeight: true; radius: 12
-                    color: quickSettings.gameOn ? Colors.workspaceactive : "transparent"
-                    border.color: quickSettings.gameOn ? "transparent" : Colors.border; border.width: quickSettings.gameOn ? 0 : 2
+                    color: GameModeService.active ? Colors.workspaceactive : "transparent"
+                    border.color: GameModeService.active ? "transparent" : Colors.border
+                    border.width: GameModeService.active ? 0 : 2
                     
-                    Text { anchors.centerIn: parent; text: "󰊴"; color: quickSettings.gameOn ? Colors.background : Colors.text; opacity: quickSettings.gameOn ? 1.0 : 0.7; font.pixelSize: 20 }
+                    Text { anchors.centerIn: parent; text: "󰊴"; color: GameModeService.active ? Colors.background : Colors.text; opacity: GameModeService.active ? 1.0 : 0.7; font.pixelSize: 20 }
                     
                     MouseArea {
                         anchors.fill: parent; cursorShape: Qt.PointingHandCursor
-                        onClicked: {
-                            quickSettings.gameOn = !quickSettings.gameOn;
-                            Quickshell.execDetached({ command: ["bash", "-c", "bash ~/.config/Ax-Shell/scripts/gamemode.sh"] });
-                        }
+                        enabled: !GameModeService.busy
+                        onClicked: GameModeService.toggle()
                     }
                 }
             }
@@ -895,10 +887,11 @@ Item {
         ColumnLayout {
             Layout.preferredWidth: 260
             Layout.fillHeight: true
+            visible: root.showSystemStats || root.showNetworkMonitor
             spacing: 15
 
             Rectangle {
-                visible: SettingsService.enableSystemStats
+                visible: root.showSystemStats
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 color: "transparent"
@@ -976,6 +969,7 @@ Item {
             // Network Monitor Card
             Rectangle {
                 id: netCard
+                visible: root.showNetworkMonitor
                 Layout.fillWidth: true
                 Layout.preferredHeight: 130
                 color: "transparent"
@@ -1046,13 +1040,13 @@ Item {
 
                 Timer {
                     interval: SettingsService.networkInterval
-                    running: root.isOpen && SettingsService.enableNetworkMonitor
+                    running: root.isOpen && root.showNetworkMonitor
                     repeat: true
                     triggeredOnStart: true
                     onTriggered: {
                         netProc.running = false;
                         Qt.callLater(() => {
-                            if (root.isOpen) netProc.running = true;
+                            if (root.isOpen && root.showNetworkMonitor) netProc.running = true;
                         });
                     }
                 }
@@ -1149,7 +1143,7 @@ Item {
                     height: (parent.height - 4) * (bSlider.value / 100)
                     radius: 20
                     color: Qt.rgba(Colors.workspaceactive.r, Colors.workspaceactive.g, Colors.workspaceactive.b, 0.15)
-                    Behavior on height { NumberAnimation { duration: 100 } }
+                    Behavior on height { enabled: !GameModeService.active; NumberAnimation { duration: 100 } }
                 }
 
                 ColumnLayout {
@@ -1240,7 +1234,7 @@ Item {
                     height: (parent.height - 4) * ((AudioService.sink?.audio?.muted ? 0 : (AudioService.sink?.audio?.volume ?? 0)))
                     radius: 20
                     color: Qt.rgba(Colors.workspaceactive.r, Colors.workspaceactive.g, Colors.workspaceactive.b, 0.15)
-                    Behavior on height { NumberAnimation { duration: 100 } }
+                    Behavior on height { enabled: !GameModeService.active; NumberAnimation { duration: 100 } }
                 }
 
                 ColumnLayout {

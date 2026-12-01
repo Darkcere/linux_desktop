@@ -7,6 +7,7 @@ PopupWindow {
 
     property string text: ""
     property bool active: false
+    readonly property bool tooltipRequested: active && !GameModeService.active
     property int delay: 300
     
     property int topMargin: 6 
@@ -46,7 +47,7 @@ PopupWindow {
     Timer {
         id: spawnTimer
         interval: root.delay
-        running: root.active
+        running: root.tooltipRequested
         onTriggered: {
             root.visible = true; 
             animTimer.start(); 
@@ -60,14 +61,15 @@ PopupWindow {
     }
 
     // --- 2. The Kill Sequence ---
-    onActiveChanged: {
-        if (active) {
+    onTooltipRequestedChanged: {
+        if (tooltipRequested) {
             killTimer.stop(); 
         } else {
             spawnTimer.stop();
             animTimer.stop();
             tooltipBackground.show = false; 
-            killTimer.start(); 
+            if (GameModeService.active) root.visible = false;
+            else killTimer.start();
         }
     }
 
@@ -119,8 +121,8 @@ PopupWindow {
 
                 opacity: show ? 1.0 : 0.0
 
-                Behavior on height { NumberAnimation { duration: 200; easing.type: Easing.OutQuart } }
-                Behavior on opacity { NumberAnimation { duration: 200; easing.type: Easing.OutQuart } }
+                Behavior on height { enabled: !GameModeService.active; NumberAnimation { duration: 200; easing.type: Easing.OutQuart } }
+                Behavior on opacity { enabled: !GameModeService.active; NumberAnimation { duration: 200; easing.type: Easing.OutQuart } }
 
                 Text {
                     id: label
