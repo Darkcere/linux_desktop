@@ -16,9 +16,17 @@ QtObject {
         property bool enableWallpaper: true
         property bool enableMedia: true
         property bool enableVisualizer: true
+        property bool mainBarAlwaysShowCava: true
+        property bool secondaryBarAlwaysShowCava: true
         property bool cacheNotifications: true
         property bool enableNotifications: true
         property bool enableNotificationPopups: true
+        property string notificationPopupMonitor: "auto"
+        property string notificationPopupPosition: "top-right"
+        property bool notificationPopupAttached: true
+        property string inactiveNotificationPopupPosition: "top-right"
+        property bool inactiveNotificationPopupAttached: true
+        property bool notificationPopupProfilesMigrated: false
         property bool enableTray: true
         property bool enableDashboardStats: true
         property bool enableNetworkMonitor: true
@@ -35,9 +43,17 @@ QtObject {
         property bool enableWallpaperPicker: true
         property bool enableAudioMenu: true
         property bool enableLockScreen: true
-        property bool clockUse24Hour: true
-        property bool clockShowSeconds: false
-        property bool clockShowDate: false
+        property bool activeClockVisible: true
+        property bool activeClockUse24Hour: true
+        property bool activeClockShowSeconds: false
+        property bool activeClockShowDate: false
+        property bool activeClockShowDetailsOnClick: true
+        property bool inactiveClockVisible: true
+        property bool inactiveClockUse24Hour: true
+        property bool inactiveClockShowSeconds: false
+        property bool inactiveClockShowDate: false
+        property bool inactiveClockShowDetailsOnClick: true
+        property bool clockProfilesMigrated: false
         property bool hideBarInFullscreen: true
         property bool doNotDisturb: false
         property int notificationDuration: 6000
@@ -47,15 +63,9 @@ QtObject {
         property bool osdPersistentMic: true
         property int statsInterval: 2500
         property int networkInterval: 1000
-        property bool mainBarShowClock: true
         property int activeBarMediaMode: -1
         property int inactiveBarMediaMode: -1
         property string activeBar: ""
-        property bool secondaryBarShowClock: true
-        property bool secondaryClockUse24Hour: true
-        property bool secondaryClockShowSeconds: false
-        property bool secondaryClockShowDate: false
-        property bool barSettingsMigrated: false
         property bool legacyMigrated: false
     }
 
@@ -64,9 +74,16 @@ QtObject {
     property alias enableWallpaper: settingsStore.enableWallpaper
     property alias enableMedia: settingsStore.enableMedia
     property alias enableVisualizer: settingsStore.enableVisualizer
+    property alias mainBarAlwaysShowCava: settingsStore.mainBarAlwaysShowCava
+    property alias secondaryBarAlwaysShowCava: settingsStore.secondaryBarAlwaysShowCava
     property alias cacheNotifications: settingsStore.cacheNotifications
     property alias enableNotifications: settingsStore.enableNotifications
     property alias enableNotificationPopups: settingsStore.enableNotificationPopups
+    property alias notificationPopupMonitor: settingsStore.notificationPopupMonitor
+    property alias activeNotificationPopupPosition: settingsStore.notificationPopupPosition
+    property alias activeNotificationPopupAttached: settingsStore.notificationPopupAttached
+    property alias inactiveNotificationPopupPosition: settingsStore.inactiveNotificationPopupPosition
+    property alias inactiveNotificationPopupAttached: settingsStore.inactiveNotificationPopupAttached
     property alias enableTray: settingsStore.enableTray
     property alias enableDashboardStats: settingsStore.enableDashboardStats
     property alias enableNetworkMonitor: settingsStore.enableNetworkMonitor
@@ -84,9 +101,16 @@ QtObject {
     property alias enableAudioMenu: settingsStore.enableAudioMenu
     property alias enableLockScreen: settingsStore.enableLockScreen
 
-    property alias clockUse24Hour: settingsStore.clockUse24Hour
-    property alias clockShowSeconds: settingsStore.clockShowSeconds
-    property alias clockShowDate: settingsStore.clockShowDate
+    property alias activeClockVisible: settingsStore.activeClockVisible
+    property alias activeClockUse24Hour: settingsStore.activeClockUse24Hour
+    property alias activeClockShowSeconds: settingsStore.activeClockShowSeconds
+    property alias activeClockShowDate: settingsStore.activeClockShowDate
+    property alias activeClockShowDetailsOnClick: settingsStore.activeClockShowDetailsOnClick
+    property alias inactiveClockVisible: settingsStore.inactiveClockVisible
+    property alias inactiveClockUse24Hour: settingsStore.inactiveClockUse24Hour
+    property alias inactiveClockShowSeconds: settingsStore.inactiveClockShowSeconds
+    property alias inactiveClockShowDate: settingsStore.inactiveClockShowDate
+    property alias inactiveClockShowDetailsOnClick: settingsStore.inactiveClockShowDetailsOnClick
     property alias hideBarInFullscreen: settingsStore.hideBarInFullscreen
     property alias doNotDisturb: settingsStore.doNotDisturb
     property alias notificationDuration: settingsStore.notificationDuration
@@ -97,15 +121,10 @@ QtObject {
     property alias statsInterval: settingsStore.statsInterval
     property alias networkInterval: settingsStore.networkInterval
 
-    property alias mainBarShowClock: settingsStore.mainBarShowClock
     property alias activeBarMediaMode: settingsStore.activeBarMediaMode
     property alias inactiveBarMediaMode: settingsStore.inactiveBarMediaMode
     readonly property string mainBarMonitor: settingsStore.activeBar === "secondary" ? "inactive" : "active"
     readonly property string secondaryBarMonitor: settingsStore.activeBar === "secondary" ? "active" : "inactive"
-    property alias secondaryBarShowClock: settingsStore.secondaryBarShowClock
-    property alias secondaryClockUse24Hour: settingsStore.secondaryClockUse24Hour
-    property alias secondaryClockShowSeconds: settingsStore.secondaryClockShowSeconds
-    property alias secondaryClockShowDate: settingsStore.secondaryClockShowDate
 
     function setBarMonitor(secondary: bool, monitor: string): void {
         settingsStore.activeBar = secondary === (monitor === "active") ? "secondary" : "main";
@@ -130,11 +149,32 @@ QtObject {
             }
         }
 
-        if (settingsStore.barSettingsMigrated) return;
-        settingsStore.secondaryClockUse24Hour = settingsStore.clockUse24Hour;
-        settingsStore.secondaryClockShowSeconds = settingsStore.clockShowSeconds;
-        settingsStore.secondaryClockShowDate = settingsStore.clockShowDate;
-        settingsStore.barSettingsMigrated = true;
+        if (!settingsStore.notificationPopupProfilesMigrated) {
+            settingsStore.inactiveNotificationPopupPosition = settingsStore.notificationPopupPosition;
+            settingsStore.inactiveNotificationPopupAttached = settingsStore.notificationPopupAttached;
+            settingsStore.notificationPopupProfilesMigrated = true;
+        }
+
+        if (settingsStore.clockProfilesMigrated) return;
+
+        const savedBool = (key, fallback) => String(settingsStore.value(key, fallback)) === "true";
+        const secondaryActive = settingsStore.activeBar === "secondary";
+        const secondaryHasOwnFormat = savedBool("barSettingsMigrated", false);
+        const secondaryMatchesMain = savedBool("secondaryClockMatchesMainWhenActive", true);
+        const activeFormat = secondaryActive && secondaryHasOwnFormat && !secondaryMatchesMain ? "secondaryClock" : "clock";
+        const inactiveFormat = !secondaryActive && secondaryHasOwnFormat ? "secondaryClock" : "clock";
+
+        settingsStore.activeClockVisible = savedBool(secondaryActive ? "secondaryBarShowClock" : "mainBarShowClock", true);
+        settingsStore.inactiveClockVisible = savedBool(secondaryActive ? "mainBarShowClock" : "secondaryBarShowClock", true);
+        settingsStore.activeClockShowDetailsOnClick = savedBool(secondaryActive ? "secondaryClockShowDetailsOnClick" : "clockShowDetailsOnClick", true);
+        settingsStore.inactiveClockShowDetailsOnClick = savedBool(secondaryActive ? "clockShowDetailsOnClick" : "secondaryClockShowDetailsOnClick", true);
+
+        for (const setting of ["Use24Hour", "ShowSeconds", "ShowDate"]) {
+            const defaultValue = setting === "Use24Hour";
+            settingsStore["activeClock" + setting] = savedBool(activeFormat + setting, defaultValue);
+            settingsStore["inactiveClock" + setting] = savedBool(inactiveFormat + setting, defaultValue);
+        }
+        settingsStore.clockProfilesMigrated = true;
     }
 
     // FileView can read legacy local preferences without enabling QML's XMLHttpRequest access.

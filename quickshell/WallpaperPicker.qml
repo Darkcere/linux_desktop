@@ -1,7 +1,6 @@
 import Quickshell
 import QtQuick
 import QtQuick.Controls 
-import QtCore 
 import Quickshell.Io 
 import Quickshell.Widgets
 
@@ -10,87 +9,68 @@ Item {
     id: pickerWindow
     Shortcut {
         sequence: "Escape"
-        onActivated: root.closeRequested()
+        enabled: pickerWindow.isOpen
+        onActivated: pickerWindow.closeRequested()
     }
     property bool isOpen: false
     signal closeRequested()
 
-    signal wallpaperSelected(string path)
-
-    // 💡 THE FIX: Instant C++ Cache
-    Settings {
-        id: wallpaperSettings
-        category: "CaelestiaWallpapers"
-        property string cachedActive: ""
-        property string wallpaperDirectories: "[\"~/Pictures/Wallpapers\"]"
-    }
-
-    property var allWallpapersData: []
+    readonly property var allWallpapersData: [{
+        name: "Random Wallpaper",
+        path: "random_trigger",
+        rawPath: "random_trigger",
+        subfolder: "Surprise Me"
+    }].concat(WallpaperCatalog.entries)
     property var currentWallpapers: []
-    property var wallpaperDirectories: parseWallpaperDirectories(wallpaperSettings.wallpaperDirectories)
+    readonly property var wallpaperDirectories: WallpaperCatalog.directories
+    readonly property string activeWallpaperPath: WallpaperCatalog.activePath
     property int selectedIndex: 0
     property bool foldersViewOpen: false
+    property real wallpaperScrollOffset: 0
     property bool folderBrowserOpen: false
     property string folderBrowserPath: Quickshell.env("HOME")
     property var folderEntries: []
-    
-    property string activeWallpaperPath: wallpaperSettings.cachedActive
-    property var stagedRandomEntry: null 
-
-    function parseWallpaperDirectories(value) {
-        try {
-            let parsed = JSON.parse(value);
-            return Array.isArray(parsed) ? parsed : [parsed];
-        } catch (error) {
-            let legacyPath = value.trim();
-            return legacyPath === "" || legacyPath === "[]" ? ["~/Pictures/Wallpapers"] : [legacyPath];
-        }
-    }
-
-    function expandPath(path) {
-        return path.startsWith("~/") ? Quickshell.env("HOME") + path.slice(1) : path;
-    }
-
-    function wallpaperFromPath(path, directory) {
-        let relativePath = path.startsWith(directory + "/") ? path.slice(directory.length + 1) : path;
-        let relativeDirectory = relativePath.includes("/") ? relativePath.slice(0, relativePath.lastIndexOf("/")) : "";
-        let directoryName = directory.split("/").pop() || directory;
-        let subfolder = relativeDirectory === "" ? directoryName : directoryName + "/" + relativeDirectory;
-        let fileName = path.split("/").pop();
-        let name = fileName.slice(0, fileName.lastIndexOf("."));
-
-        return {
-            "name": name,
-            "path": "file://" + path,
-            "rawPath": path,
-            "subfolder": subfolder
-        };
-    }
-
-    Timer {
-        id: applyThemeTimer
-        interval: 400 
-        property string pendingCmd: ""
-        onTriggered: {
-            console.debug("Executing delayed theme update...");
-            Quickshell.execDetached({ command: ["bash", "-c", pendingCmd] });
-        }
-    }
+    property var stagedRandomEntry: null
+    property string requestedPath: ""
+    property string applyError: ""
 
     Component.onCompleted: {
-        fetchWallpapersProcess.running = true
-        if (allWallpapersData.length > 0) {
-            pickerWindow.rollRandomWallpaper();
+        WallpaperCatalog.start();
+        updateWallpapers();
+    }
+
+    onAllWallpapersDataChanged: updateWallpapers()
+
+    function updateWallpapers() {
+        const previous = currentWallpapers[selectedIndex]?.rawPath;
+        const stagedPath = stagedRandomEntry?.rawPath;
+        stagedRandomEntry = WallpaperCatalog.entries.find(entry => entry.rawPath === stagedPath) ?? null;
+        if (!stagedRandomEntry) rollRandomWallpaper();
+        filterWallpapers(searchInput?.text ?? "");
+        const index = currentWallpapers.findIndex(entry => entry.rawPath === previous);
+        if (index >= 0) selectedIndex = index;
+    }
+
+    Connections {
+        target: WallpaperCatalog
+        function onWallpaperApplied(path) {
+            if (path === pickerWindow.requestedPath) {
+                pickerWindow.requestedPath = "";
+                pickerWindow.closeRequested();
+            }
+        }
+        function onApplyFailed(path) {
+            if (path === pickerWindow.requestedPath) {
+                pickerWindow.requestedPath = "";
+                pickerWindow.applyError = "Could not set the wallpaper.";
+            }
         }
     }
-    
+
     Timer {
         id: focusTimer
         interval: 50
-        onTriggered: {
-            searchInput.text = ""
-            searchInput.forceActiveFocus()
-        }
+        onTriggered: searchInput.forceActiveFocus()
     }
 
     Timer {
@@ -99,132 +79,30 @@ Item {
         onTriggered: pickerWindow.filterWallpapers(searchInput.text)
     }
     
-    Timer {
-        id: loadDelayTimer
-        interval: 350 
-        onTriggered: filterWallpapers(searchInput.text)
-    }
-
     onIsOpenChanged: {
-        if (isOpen) {
-            focusTimer.start()
-            loadDelayTimer.start()
-            
-            if (searchInput.text === "" && currentWallpapers.length === 0 && allWallpapersData.length > 0) {
-                 filterWallpapers("")
-            }
-        }
+        if (isOpen) focusTimer.restart();
+        else focusTimer.stop();
     }
 
     Shortcut {
         sequence: "Ctrl+R"
         enabled: pickerWindow.isOpen
-        onActivated: {
-            console.log("QUICKSHELL: Manually refreshing wallpaper directory...")
-            pickerWindow.refreshWallpapers()
-        }
-    }
-
-    Timer {
-        id: wallpaperRefreshTimer
-        interval: 50
-        onTriggered: fetchWallpapersProcess.running = true
-    }
-
-    function refreshWallpapers() {
-        fetchWallpapersProcess.running = false;
-        wallpaperRefreshTimer.restart();
+        onActivated: WallpaperCatalog.refresh()
     }
 
     function rollRandomWallpaper() {
-        let actualWallpapers = pickerWindow.allWallpapersData.filter(w => w.path !== "random_trigger");
-        if (actualWallpapers.length > 0) {
-            pickerWindow.stagedRandomEntry = actualWallpapers[Math.floor(Math.random() * actualWallpapers.length)];
+        const wallpapers = WallpaperCatalog.entries;
+        if (wallpapers.length > 0) {
+            stagedRandomEntry = wallpapers[Math.floor(Math.random() * wallpapers.length)];
         }
     }
 
     function setWallpaper(entry) {
-        if (!entry) return;
-        
-        let targetPath = entry.rawPath !== undefined ? entry.rawPath : entry.path;
-        
-        if (targetPath === "random_trigger") {
-            if (!pickerWindow.stagedRandomEntry) return; 
-            
-            // 💡 THE FIX: Use rawPath so the bash symlink works!
-            targetPath = pickerWindow.stagedRandomEntry.rawPath;
-        }
-        
-        pickerWindow.activeWallpaperPath = targetPath;
-        wallpaperSettings.cachedActive = targetPath; // 💡 Update the cache!
-        pickerWindow.wallpaperSelected(targetPath);
-        
-        const home = Quickshell.env("HOME");
-        Quickshell.execDetached({ command: ["ln", "-sf", targetPath, home + "/.current.wall"] });
-        Quickshell.execDetached({
-            command: ["sh", "-c", "printf '%s' \"$1\" > \"$HOME/.current_wall_path\"", "quickshell", targetPath]
-        });
-        Quickshell.execDetached({ command: ["qs", "ipc", "call", "wallpaper", "update"] });
-        pickerWindow.closeRequested();
-        
-        if (entry.rawPath === "random_trigger") {
-            pickerWindow.rollRandomWallpaper();
-        }
-    }
-
-    Process {
-        id: fetchWallpapersProcess
-        command: ["find"].concat(
-            pickerWindow.wallpaperDirectories.map(path => expandPath(path))
-        ).concat([
-            "-type", "d", "-name", ".git", "-prune", "-o",
-            "-regextype", "posix-extended", "-type", "f",
-            "-iregex", ".*\\.(png|jpg|jpeg|webp|gif)$", "-print"
-        ])
-        stdout: StdioCollector {
-            onStreamFinished: {
-                try {
-                    let paths = text.split("\n").filter(path => path !== "");
-                    let freshArray = [];
-
-                    for (let directory of pickerWindow.wallpaperDirectories) {
-                        let expandedDirectory = expandPath(directory).replace(/\/$/, "");
-                        for (let path of paths) {
-                            if (path === expandedDirectory || path.startsWith(expandedDirectory + "/")) {
-                                freshArray.push(wallpaperFromPath(path, expandedDirectory));
-                            }
-                        }
-                    }
-
-                    freshArray.sort((a, b) => a.name.localeCompare(b.name));
-                    
-                    freshArray.unshift({
-                        "name": "Random Wallpaper",
-                        "path": "random_trigger",
-                        "rawPath": "random_trigger",
-                        "subfolder": "Surprise Me"
-                    });
-
-                    if (!pickerWindow.activeWallpaperPath && freshArray.length > 1) {
-                        let initialWallpaper = freshArray[1];
-                        pickerWindow.activeWallpaperPath = initialWallpaper.rawPath;
-                        wallpaperSettings.cachedActive = initialWallpaper.rawPath;
-                        Quickshell.execDetached({
-                            command: ["ln", "-sf", initialWallpaper.rawPath, Quickshell.env("HOME") + "/.current.wall"]
-                        });
-                    }
-                    
-                    pickerWindow.allWallpapersData = freshArray;
-                    
-                    if (currentWallpapers.length === 0) {
-                        pickerWindow.rollRandomWallpaper();
-                    }
-                    pickerWindow.filterWallpapers(searchInput.text);
-                } catch(e) {
-                    console.log("Failed to load wallpapers: " + e);
-                }
-            }
-        }
+        const target = entry?.rawPath === "random_trigger" ? stagedRandomEntry : entry;
+        if (!target) return;
+        applyError = "";
+        requestedPath = target.rawPath;
+        WallpaperCatalog.select(requestedPath);
     }
 
     // 💡 THE FIX: Native JS array filtering instead of ListModel building!
@@ -241,6 +119,13 @@ Item {
         }
         
         pickerWindow.selectedIndex = 0;
+        if (pickerWindow.foldersViewOpen) pickerWindow.wallpaperScrollOffset = 0;
+    }
+
+    function toggleFoldersView() {
+        const grid = wallpaperPane.item?.grid;
+        if (grid) wallpaperScrollOffset = grid.contentY - grid.originY;
+        foldersViewOpen = !foldersViewOpen;
     }
 
     function openFolderBrowser() {
@@ -255,27 +140,19 @@ Item {
     }
 
     function chooseFolder() {
-        if (pickerWindow.wallpaperDirectories.indexOf(pickerWindow.folderBrowserPath) === -1) {
-            pickerWindow.wallpaperDirectories = pickerWindow.wallpaperDirectories.concat([pickerWindow.folderBrowserPath]);
-            wallpaperSettings.wallpaperDirectories = JSON.stringify(pickerWindow.wallpaperDirectories);
-            pickerWindow.allWallpapersData = [];
-            pickerWindow.currentWallpapers = [];
-            pickerWindow.refreshWallpapers();
+        if (!wallpaperDirectories.includes(folderBrowserPath)) {
+            WallpaperCatalog.setDirectories(wallpaperDirectories.concat([folderBrowserPath]));
         }
-        pickerWindow.folderBrowserOpen = false;
+        folderBrowserOpen = false;
     }
 
     function removeFolder(path) {
-        pickerWindow.wallpaperDirectories = pickerWindow.wallpaperDirectories.filter(folder => folder !== path);
-        wallpaperSettings.wallpaperDirectories = JSON.stringify(pickerWindow.wallpaperDirectories);
-        pickerWindow.allWallpapersData = [];
-        pickerWindow.currentWallpapers = [];
-        pickerWindow.refreshWallpapers();
+        WallpaperCatalog.setDirectories(wallpaperDirectories.filter(folder => folder !== path));
     }
 
     Process {
         id: folderEntriesProcess
-        command: ["find", expandPath(folderBrowserPath), "-mindepth", "1", "-maxdepth", "1", "-type", "d", "-print"]
+        command: ["find", WallpaperCatalog.expandPath(folderBrowserPath), "-mindepth", "1", "-maxdepth", "1", "-type", "d", "-print"]
         stdout: StdioCollector {
             onStreamFinished: {
                 try {
@@ -334,14 +211,14 @@ Item {
                     event.accepted = true;
                     if (pickerWindow.currentWallpapers.length > 0) {
                         pickerWindow.selectedIndex = Math.min(pickerWindow.selectedIndex + 1, pickerWindow.currentWallpapers.length - 1);
-                        wallpaperGrid.positionViewAtIndex(pickerWindow.selectedIndex, GridView.Contain);
+                        wallpaperPane.item?.grid.positionViewAtIndex(pickerWindow.selectedIndex, GridView.Contain);
                     }
                 }
                 Keys.onUpPressed: (event) => {
                     event.accepted = true;
                     if (pickerWindow.currentWallpapers.length > 0) {
                         pickerWindow.selectedIndex = Math.max(pickerWindow.selectedIndex - 1, 0);
-                        wallpaperGrid.positionViewAtIndex(pickerWindow.selectedIndex, GridView.Contain);
+                        wallpaperPane.item?.grid.positionViewAtIndex(pickerWindow.selectedIndex, GridView.Contain);
                     }
                 }
                 Keys.onReturnPressed: (event) => {
@@ -361,7 +238,7 @@ Item {
                 height: 35
                 z: 10
                 text: pickerWindow.foldersViewOpen ? "Wallpapers" : "Folders"
-                onClicked: pickerWindow.foldersViewOpen = !pickerWindow.foldersViewOpen
+                onClicked: pickerWindow.toggleFoldersView()
 
                 background: Rectangle {
                     radius: 6
@@ -379,6 +256,12 @@ Item {
                     verticalAlignment: Text.AlignVCenter
                 }
             }
+        }
+
+        Text {
+            visible: pickerWindow.applyError !== ""
+            text: pickerWindow.applyError
+            color: Colors.workspaceurgent
         }
 
         Rectangle {
@@ -584,222 +467,235 @@ Item {
             }
         }
 
-        Row {
+        Loader {
+            id: wallpaperPane
             width: parent.width
-            height: parent.height - 130 
-            spacing: 15
-            visible: !pickerWindow.foldersViewOpen
+            height: parent.height - 130
+            active: !pickerWindow.foldersViewOpen
+            visible: active
 
-            GridView {
-                id: wallpaperGrid
-                width: (parent.width * 0.6) - 7.5 
-                height: parent.height 
-                clip: true
-                
-                // 💡 THE FIX: Bind directly to the JS array
-                model: pickerWindow.currentWallpapers 
-                currentIndex: pickerWindow.selectedIndex
-                
-                cellWidth: width / 3
-                cellHeight: 120 
-                flickableDirection: Flickable.VerticalFlick 
+            onLoaded: {
+                const grid = item.grid;
+                grid.forceLayout();
+                const maxOffset = Math.max(0, grid.contentHeight - grid.height);
+                grid.contentY = grid.originY + Math.max(0, Math.min(pickerWindow.wallpaperScrollOffset, maxOffset));
+            }
 
-                cacheBuffer: 100
-                displayMarginBeginning: 0
-                displayMarginEnd: 0
-                
-                MouseArea {
-                    anchors.fill: parent
-                    acceptedButtons: Qt.NoButton 
-                    onWheel: (wheel) => {
-                        let maxScroll = Math.max(0, wallpaperGrid.contentHeight - wallpaperGrid.height);
-                        let newY = wallpaperGrid.contentY - (wheel.angleDelta.y * 1.7);
-                        wallpaperGrid.contentY = Math.max(0, Math.min(newY, maxScroll));
-                        wheel.accepted = true; 
-                    }
-                }
+            sourceComponent: Row {
+                property alias grid: wallpaperGrid
+                spacing: 15
 
-                ScrollBar.vertical: ScrollBar { 
-                    active: true 
-                    width: 8
-                    policy: ScrollBar.AsNeeded
-                }
+                GridView {
+                    id: wallpaperGrid
+                    width: (parent.width * 0.6) - 7.5
+                    height: parent.height
+                    clip: true
 
-                delegate: Item {
-                    width: wallpaperGrid.cellWidth
-                    height: wallpaperGrid.cellHeight
-                    
-                    Rectangle {
+                    // 💡 THE FIX: Bind directly to the JS array
+                    model: pickerWindow.currentWallpapers
+                    currentIndex: pickerWindow.selectedIndex
+
+                    cellWidth: width / 3
+                    cellHeight: 120
+                    flickableDirection: Flickable.VerticalFlick
+
+                    cacheBuffer: 100
+                    displayMarginBeginning: 0
+                    displayMarginEnd: 0
+
+                    MouseArea {
                         anchors.fill: parent
-                        anchors.margins: 5
-                        
-                        color: (wpMouseArea.containsMouse || wallpaperGrid.currentIndex === index) ? Qt.rgba(Colors.workspaceactive.r, Colors.workspaceactive.g, Colors.workspaceactive.b, 0.2) : "transparent"
-                        radius: 8
-                        
-                        ClippingRectangle {
+                        acceptedButtons: Qt.NoButton
+                        onWheel: (wheel) => {
+                            let maxScroll = Math.max(0, wallpaperGrid.contentHeight - wallpaperGrid.height);
+                            let newY = wallpaperGrid.contentY - (wheel.angleDelta.y * 1.7);
+                            wallpaperGrid.contentY = Math.max(0, Math.min(newY, maxScroll));
+                            wheel.accepted = true;
+                        }
+                    }
+
+                    ScrollBar.vertical: ScrollBar {
+                        active: true
+                        width: 8
+                        policy: ScrollBar.AsNeeded
+                    }
+
+                    delegate: Item {
+                        width: wallpaperGrid.cellWidth
+                        height: wallpaperGrid.cellHeight
+
+                        Rectangle {
                             anchors.fill: parent
+                            anchors.margins: 5
+
+                            color: (wpMouseArea.containsMouse || wallpaperGrid.currentIndex === index) ? Qt.rgba(Colors.workspaceactive.r, Colors.workspaceactive.g, Colors.workspaceactive.b, 0.2) : "transparent"
                             radius: 8
-                            color: "transparent"
-                            opacity: (wpMouseArea.containsMouse || wallpaperGrid.currentIndex === index || modelData.rawPath === pickerWindow.activeWallpaperPath) ? 1.0 : 0.6
-                            Behavior on opacity { enabled: !GameModeService.active; NumberAnimation { duration: 150 } }
 
-                            Image {
-                                id: thumbImg
+                            ClippingRectangle {
                                 anchors.fill: parent
-                                source: modelData.rawPath === "random_trigger"
-                                    ? (pickerWindow.stagedRandomEntry ? pickerWindow.stagedRandomEntry.path : "")
-                                    : modelData.path
-                                fillMode: Image.PreserveAspectCrop
-                                asynchronous: true
-                                cache: true
-                                sourceSize.width: 128
-                                sourceSize.height: 128
+                                radius: 8
+                                color: "transparent"
+                                opacity: (wpMouseArea.containsMouse || wallpaperGrid.currentIndex === index || modelData.rawPath === pickerWindow.activeWallpaperPath) ? 1.0 : 0.6
+                                Behavior on opacity { enabled: !GameModeService.active; NumberAnimation { duration: 150 } }
+
+                                Image {
+                                    id: thumbImg
+                                    anchors.fill: parent
+                                    source: modelData.rawPath === "random_trigger"
+                                        ? (pickerWindow.stagedRandomEntry ? pickerWindow.stagedRandomEntry.path : "")
+                                        : modelData.path
+                                    fillMode: Image.PreserveAspectCrop
+                                    asynchronous: true
+                                    cache: true
+                                    sourceSize.width: 128
+                                    sourceSize.height: 128
+                                }
                             }
-                        }
 
-                        Rectangle {
-                            anchors.fill: parent
-                            color: Colors.background
-                            opacity: 0.65
-                            visible: modelData.rawPath === "random_trigger"
-                        }
-                        
-                        Text {
-                            anchors.centerIn: parent
-                            text: "🎲"
-                            font.pixelSize: 42
-                            visible: modelData.rawPath === "random_trigger"
-                            opacity: (wpMouseArea.containsMouse || wallpaperGrid.currentIndex === index) ? 1.0 : 0.7
-                            Behavior on opacity { enabled: !GameModeService.active; NumberAnimation { duration: 150 } }
-                        }
+                            Rectangle {
+                                anchors.fill: parent
+                                color: Colors.background
+                                opacity: 0.65
+                                visible: modelData.rawPath === "random_trigger"
+                            }
 
-                        Rectangle {
-                            anchors.fill: parent
-                            color: "transparent"
-                            border.color: (modelData.rawPath === pickerWindow.activeWallpaperPath || wpMouseArea.containsMouse || wallpaperGrid.currentIndex === index) ? Colors.workspaceactive : "transparent"
-                            border.width: 2
-                            radius: 8 
-                        }
-                        
-                        Rectangle {
-                            anchors.top: parent.top
-                            anchors.right: parent.right
-                            anchors.margins: 6
-                            width: 50
-                            height: 20
-                            radius: 4
-                            color: Colors.workspaceactive
-                            visible: modelData.rawPath === pickerWindow.activeWallpaperPath
-                            
                             Text {
                                 anchors.centerIn: parent
-                                text: "ACTIVE"
-                                color: Colors.background
-                                font.pixelSize: 10
-                                font.bold: true
+                                text: "🎲"
+                                font.pixelSize: 42
+                                visible: modelData.rawPath === "random_trigger"
+                                opacity: (wpMouseArea.containsMouse || wallpaperGrid.currentIndex === index) ? 1.0 : 0.7
+                                Behavior on opacity { enabled: !GameModeService.active; NumberAnimation { duration: 150 } }
                             }
-                        }
-                        
-                        MouseArea {
-                            id: wpMouseArea
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            onClicked: {
-                                if (index >= 0 && index < pickerWindow.currentWallpapers.length) {
-                                    pickerWindow.setWallpaper(pickerWindow.currentWallpapers[index]);
+
+                            Rectangle {
+                                anchors.fill: parent
+                                color: "transparent"
+                                border.color: (modelData.rawPath === pickerWindow.activeWallpaperPath || wpMouseArea.containsMouse || wallpaperGrid.currentIndex === index) ? Colors.workspaceactive : "transparent"
+                                border.width: 2
+                                radius: 8
+                            }
+
+                            Rectangle {
+                                anchors.top: parent.top
+                                anchors.right: parent.right
+                                anchors.margins: 6
+                                width: 50
+                                height: 20
+                                radius: 4
+                                color: Colors.workspaceactive
+                                visible: modelData.rawPath === pickerWindow.activeWallpaperPath
+
+                                Text {
+                                    anchors.centerIn: parent
+                                    text: "ACTIVE"
+                                    color: Colors.background
+                                    font.pixelSize: 10
+                                    font.bold: true
+                                }
+                            }
+
+                            MouseArea {
+                                id: wpMouseArea
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                onClicked: {
+                                    if (index >= 0 && index < pickerWindow.currentWallpapers.length) {
+                                        pickerWindow.setWallpaper(pickerWindow.currentWallpapers[index]);
+                                    }
                                 }
                             }
                         }
                     }
                 }
-            }
 
-            Rectangle {
-                width: (parent.width * 0.4) - 7.5
-                height: parent.height
-                color: "transparent"
-                radius: 8
-                border.color: Colors.border
-                border.width: 2
-                visible: pickerWindow.currentWallpapers.length > 0
+                Rectangle {
+                    width: (parent.width * 0.4) - 7.5
+                    height: parent.height
+                    color: "transparent"
+                    radius: 8
+                    border.color: Colors.border
+                    border.width: 2
+                    visible: pickerWindow.currentWallpapers.length > 0
 
-                Column {
-                    anchors.fill: parent
-                    anchors.margins: 15
-                    spacing: 10
-                    
-                    Rectangle {
-                        width: parent.width
-                        height: parent.height - 70 
-                        color: "transparent"
+                    Column {
+                        anchors.fill: parent
+                        anchors.margins: 15
+                        spacing: 10
 
-                        ClippingRectangle {
-                            anchors.fill: parent
-                            radius: 6
+                        Rectangle {
+                            width: parent.width
+                            height: parent.height - 70
                             color: "transparent"
 
-                            Image {
-                                id: largeImg
+                            ClippingRectangle {
                                 anchors.fill: parent
-                                source: {
-                                    if (pickerWindow.currentWallpapers.length === 0 || pickerWindow.selectedIndex < 0) return "";
+                                radius: 6
+                                color: "transparent"
 
+                                Image {
+                                    id: largeImg
+                                    anchors.fill: parent
+                                    source: {
+                                        if (pickerWindow.currentWallpapers.length === 0 || pickerWindow.selectedIndex < 0) return "";
+
+                                        let item = pickerWindow.currentWallpapers[pickerWindow.selectedIndex];
+                                        if (!item) return "";
+
+                                        if (item.rawPath === "random_trigger")
+                                            return pickerWindow.stagedRandomEntry ? pickerWindow.stagedRandomEntry.path : "";
+                                        return item.path;
+                                    }
+                                    fillMode: Image.PreserveAspectFit
+                                    asynchronous: true
+                                    cache: true
+                                    sourceSize.width: 256
+                                    sourceSize.height: 256
+                                }
+                                visible: largeImg.source !== ""
+                            }
+                        }
+
+                        Column {
+                            width: parent.width
+                            spacing: 4
+
+                            Text {
+                                width: parent.width
+                                text: {
+                                    if (pickerWindow.currentWallpapers.length === 0 || pickerWindow.selectedIndex < 0) return "";
                                     let item = pickerWindow.currentWallpapers[pickerWindow.selectedIndex];
                                     if (!item) return "";
 
-                                    if (item.rawPath === "random_trigger")
-                                        return pickerWindow.stagedRandomEntry ? pickerWindow.stagedRandomEntry.path : "";
-                                    return item.path;
+                                    if (item.rawPath === "random_trigger") {
+                                        return pickerWindow.stagedRandomEntry ? "🎲 " + pickerWindow.stagedRandomEntry.name : "Random Wallpaper";
+                                    }
+                                    return item.name;
                                 }
-                                fillMode: Image.PreserveAspectFit
-                                asynchronous: true
-                                cache: true
-                                sourceSize.width: 256
-                                sourceSize.height: 256
+                                color: Colors.workspaceactive
+                                font.pixelSize: 20
+                                font.bold: true
+                                elide: Text.ElideRight
                             }
-                            visible: largeImg.source !== ""
-                        }
-                    }
-                    
-                    Column {
-                        width: parent.width
-                        spacing: 4
 
-                        Text {
-                            width: parent.width
-                            text: {
-                                if (pickerWindow.currentWallpapers.length === 0 || pickerWindow.selectedIndex < 0) return "";
-                                let item = pickerWindow.currentWallpapers[pickerWindow.selectedIndex];
-                                if (!item) return "";
-                                
-                                if (item.rawPath === "random_trigger") {
-                                    return pickerWindow.stagedRandomEntry ? "🎲 " + pickerWindow.stagedRandomEntry.name : "Random Wallpaper";
+                            Text {
+                                width: parent.width
+                                text: {
+                                    if (pickerWindow.currentWallpapers.length === 0 || pickerWindow.selectedIndex < 0) return "";
+                                    let item = pickerWindow.currentWallpapers[pickerWindow.selectedIndex];
+                                    if (!item) return "";
+
+                                    if (item.rawPath === "random_trigger") {
+                                        return pickerWindow.stagedRandomEntry ? pickerWindow.stagedRandomEntry.subfolder : "Surprise Me";
+                                    }
+                                    return item.subfolder;
                                 }
-                                return item.name;
+                                color: Colors.workspace
+                                opacity: 0.6
+                                font.pixelSize: 14
+                                font.bold: true
+                                elide: Text.ElideRight
                             }
-                            color: Colors.workspaceactive
-                            font.pixelSize: 20
-                            font.bold: true
-                            elide: Text.ElideRight
-                        }
-                        
-                        Text {
-                            width: parent.width
-                            text: {
-                                if (pickerWindow.currentWallpapers.length === 0 || pickerWindow.selectedIndex < 0) return "";
-                                let item = pickerWindow.currentWallpapers[pickerWindow.selectedIndex];
-                                if (!item) return "";
-                                
-                                if (item.rawPath === "random_trigger") {
-                                    return pickerWindow.stagedRandomEntry ? pickerWindow.stagedRandomEntry.subfolder : "Surprise Me";
-                                }
-                                return item.subfolder;
-                            }
-                            color: Colors.workspace
-                            opacity: 0.6
-                            font.pixelSize: 14
-                            font.bold: true
-                            elide: Text.ElideRight 
                         }
                     }
                 }
@@ -832,7 +728,7 @@ Item {
                         Image {
                             id: bottomImg
                             anchors.fill: parent
-                            source: pickerWindow.activeWallpaperPath ? ("file://" + pickerWindow.activeWallpaperPath) : ""
+                            source: pickerWindow.activeWallpaperPath ? WallpaperCatalog.fileUrl(pickerWindow.activeWallpaperPath) : ""
                             fillMode: Image.PreserveAspectCrop
                             asynchronous: true
                             cache: true

@@ -1,7 +1,6 @@
 import Quickshell
 import QtQuick
 import QtCore 
-import Quickshell.Io 
 
 Item {
     id: launcherWindow
@@ -11,10 +10,6 @@ Item {
     property string injectedText: ""
     signal closeRequested()
 
-    Component.onCompleted: {
-        fetchAppsProcess.running = true
-    }
-    
     Timer {
         id: focusTimer
         interval: 50
@@ -43,13 +38,21 @@ Item {
     Shortcut {
         sequence: "Ctrl+R"
         enabled: launcherWindow.isOpen
-        onActivated: {
-            console.log("QUICKSHELL: Manually re-scanning application entries...")
-            fetchAppsProcess.running = true
-        }
+        onActivated: AppCatalog.refresh()
     }
 
-    property var allAppsData: [] 
+    readonly property var allAppsData: AppCatalog.entries.slice().sort((a, b) => {
+        const countA = launcherWindow.usageCounts[a.name] || 0;
+        const countB = launcherWindow.usageCounts[b.name] || 0;
+        return countB - countA || a.name.localeCompare(b.name);
+    })
+    onAllAppsDataChanged: {
+        if (!isOpen) return;
+        const selected = currentApps[selectedIndex]?.name;
+        filterApps(searchInput?.text ?? injectedText);
+        const newIndex = currentApps.findIndex(app => app.name === selected);
+        if (newIndex !== -1) selectedIndex = newIndex;
+    }
     property var currentApps: [] 
     property int selectedIndex: 0
     
@@ -59,18 +62,9 @@ Item {
         property string usageData: "{}" 
     }
     
-    property var usageCounts: JSON.parse(appSettings.usageData || "{}")
+    readonly property var usageCounts: JSON.parse(appSettings.usageData || "{}")
     property string actionPrefix: ">"
 
-    function sortApps() {
-        launcherWindow.allAppsData.sort((a, b) => {
-            let countA = launcherWindow.usageCounts[a.name] || 0;
-            let countB = launcherWindow.usageCounts[b.name] || 0;
-            if (countB !== countA) return countB - countA; 
-            return a.name.localeCompare(b.name);
-        });
-    }
- 
     // --- SAFE MATH EVALUATOR ---
     function tryEvaluateMath(query) {
         let q = query.trim();
@@ -143,12 +137,10 @@ Item {
             return;
         }
 
-        let counts = launcherWindow.usageCounts;
+        const counts = Object.assign({}, launcherWindow.usageCounts);
         counts[entry.name] = (counts[entry.name] || 0) + 1;
-        launcherWindow.usageCounts = counts;
         appSettings.usageData = JSON.stringify(counts); 
         
-        sortApps();
         launcherWindow.closeRequested();
         console.debug("Executing -> Name: " + entry.name + " | Dir: " + entry.workingDirectory + " | Uses: " + counts[entry.name]);
         
@@ -162,67 +154,6 @@ Item {
             command: cmdArgs, 
             workingDirectory: entry.workingDirectory || "/"
         });
-    }
-
-    Process {
-        id: fetchAppsProcess
-        command: [Quickshell.env("HOME") + "/.config/quickshell/app-scanner/target/release/caelestia-app-scanner"]
-        /*
-        command: [
-            "python3", "-c",
-            "import os, json, glob, shlex\n" +
-            "apps = []\n" +
-            "seen_names = set()\n" +
-            "\n" +
-            "def process_files(file_list):\n" +
-            "    for p in file_list:\n" +
-            "        try:\n" +
-            "            with open(p, 'r', encoding='utf-8') as f:\n" +
-            "                app = {'name':'', 'command':'', 'commandArgs':[], 'icon':'', 'workingDirectory':'', 'nodisplay':False, 'terminal':False}\n" +
-            "                for line in f:\n" +
-            "                    if line.startswith('Name=') and not app['name']: app['name'] = line[5:].strip().replace('\"', '')\n" +
-            "                    elif line.startswith('Exec=') and not app['command']:\n" +
-            "                        raw_exec = line[5:].strip()\n" +
-            "                        try: exec_args = shlex.split(raw_exec)\n" +
-            "                        except ValueError: exec_args = raw_exec.split()\n" +
-            "                        exec_args = [arg for arg in exec_args if not (len(arg) == 2 and arg[0] == '%' and arg[1] in 'fFuUdDnNickvm%')]\n" +
-            "                        app['commandArgs'] = exec_args\n" +
-            "                        app['command'] = ' '.join(exec_args)\n" +
-            "                    elif line.startswith('Icon=') and not app['icon']: app['icon'] = line[5:].strip().replace('\"', '')\n" +
-            "                    elif line.startswith('Path=') and not app['workingDirectory']: app['workingDirectory'] = line[5:].strip().replace('\"', '')\n" +
-            "                    elif line.startswith('NoDisplay=') and line[10:].strip().lower() == 'true': app['nodisplay'] = True\n" +
-            "                    elif line.startswith('Terminal=') and line[9:].strip().lower() == 'true': app['terminal'] = True\n" +
-            "                if app['name'] and app['command'] and not app['nodisplay'] and app['name'] not in seen_names:\n" +
-            "                    del app['nodisplay']\n" +
-            "                    apps.append(app)\n" +
-            "                    seen_names.add(app['name'])\n" +
-            "        except: pass\n" +
-            "\n" +
-            "# 1. Scan System Paths (Priority 1)\n" +
-            "system_paths = glob.glob('/usr/share/applications/*.desktop') + \\\n" +
-            "               glob.glob(os.path.expanduser('~/.local/share/applications/*.desktop')) + \\\n" +
-            "               glob.glob('/var/lib/flatpak/exports/share/applications/*.desktop') + \\\n" +
-            "               glob.glob(os.path.expanduser('~/.local/share/flatpak/exports/share/applications/*.desktop'))\n" +
-            "process_files(system_paths)\n" +
-            "\n" +
-            "# 2. Scan Desktop Path (Priority 2 - only if not found in system)\n" +
-            "desktop_paths = glob.glob(os.path.expanduser('~/Desktop/*.desktop'))\n" +
-            "process_files(desktop_paths)\n" +
-            "\n" +
-            "print(json.dumps(apps))"
-        ] */
-        
-        stdout: StdioCollector {
-            onStreamFinished: {
-                try {
-                    launcherWindow.allAppsData = JSON.parse(text);
-                    launcherWindow.sortApps(); 
-                    filterApps(searchInput.text);
-                } catch(e) {
-                    console.log("Failed to parse apps: " + e);
-                }
-            }
-        }
     }
 
     function filterApps(query) {
@@ -378,11 +309,24 @@ Item {
                         Image {
                             id: appIconImg
                             anchors.fill: parent
-                            source: modelData.icon ? ("image://icon/" + modelData.icon) : ""
+                            readonly property string fileIcon: modelData.iconFile
+                                ? "file://" + modelData.iconFile.split("/").map(encodeURIComponent).join("/")
+                                    + "?v=" + modelData.iconVersion
+                                : ""
+                            readonly property string themedIcon: modelData.icon && !modelData.icon.startsWith("/")
+                                ? Quickshell.iconPath(modelData.icon, true) : ""
+                            property bool themeLoadFailed: false
+                            onThemedIconChanged: themeLoadFailed = false
+                            source: themedIcon && !themeLoadFailed ? themedIcon : fileIcon
                             fillMode: Image.PreserveAspectFit
                             sourceSize.width: 36
                             sourceSize.height: 36
-                            onStatusChanged: { if (status === Image.Error) visible = false; }
+                            asynchronous: true
+                            visible: status === Image.Ready
+                            onStatusChanged: {
+                                if (status === Image.Error && themedIcon && source.toString() === themedIcon)
+                                    themeLoadFailed = true;
+                            }
                         }
 
                         Rectangle {

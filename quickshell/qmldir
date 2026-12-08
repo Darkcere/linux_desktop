@@ -2,13 +2,21 @@ singleton NightLightService NightLightService.qml
 singleton GameModeService GameModeService.qml
 singleton Colors Colors.qml
 singleton AudioService AudioService.qml
+singleton MediaService MediaService.qml
+singleton MonitorBrightness MonitorBrightness.qml
+singleton CavaService CavaService.qml
 singleton NotificationManager NotificationManager.qml
 singleton SettingsService SettingsService.qml
+singleton AppCatalog AppCatalog.qml
+singleton WallpaperCatalog WallpaperCatalog.qml
 
 NotificationPopup NotificationPopup.qml
 Dashboard Dashboard.qml
+DashboardRing DashboardRing.qml
 NightLightMenu NightLightMenu.qml
 Bar Bar.qml
+ArchButton ArchButton.qml
+BarStatusIcons BarStatusIcons.qml
 SecondaryBar SecondaryBar.qml
 Osd Osd.qml
 DropdownWindow DropdownWindow.qml
@@ -19,6 +27,7 @@ NetworkMenu NetworkMenu.qml
 Mediaplayer Mediaplayer.qml
 Tray Tray.qml
 BarToolTip BarToolTip.qml
+BarAttachmentShape BarAttachmentShape.qml
 AudioModule AudioModule.qml
 Workspaces Workspaces.qml
 Clock Clock.qml

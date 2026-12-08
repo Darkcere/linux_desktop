@@ -34,28 +34,32 @@ Rectangle {
     // 💡 Track active tab (false = Wi-Fi, true = VPN)
     // Defaults to true (VPNs) if wifiDevice is null, otherwise false (Wi-Fi)
     property bool isVpnTab: wifiDevice === null
-    onIsVpnTabChanged: if (isVpnTab && GameModeService.active) fetchVpnsProcess.running = true
-    Component.onCompleted: if (isVpnTab && GameModeService.active) fetchVpnsProcess.running = true
+    property bool readyForVpn: false
+    onIsVpnTabChanged: if (readyForVpn && isVpnTab) fetchVpnsProcess.running = true
+    Component.onCompleted: {
+        readyForVpn = true;
+        if (isVpnTab) fetchVpnsProcess.running = true;
+    }
+    readonly property bool watchVpns: readyForVpn && isVpnTab && !GameModeService.active
 
     // --- VPN PROPERTIES & DATA MODEL ---
     ListModel { id: vpnModel }
     
     Process {
         id: fetchVpnsProcess
-        // Fetches all connections, filters for VPN/Wireguard/Tun, and outputs Name:Type:Active
-        command: ["bash", "-c", "nmcli -t -f NAME,TYPE,ACTIVE connection show | grep -iE 'vpn|wireguard|tun'"]
+        command: ["nmcli", "-t", "-f", "NAME,TYPE,ACTIVE", "connection", "show"]
+        environment: ({ LC_ALL: "C" })
         stdout: StdioCollector {
             onStreamFinished: {
                 vpnModel.clear();
                 let lines = text.trim().split('\n');
                 for (let line of lines) {
-                    if (!line) continue;
-                    let parts = line.split(':');
-                    if (parts.length >= 3) {
+                    const parts = line.match(/^((?:\\.|[^:\\])*):([^:]+):([^:]*)$/);
+                    if (parts && /^(vpn|wireguard|tun)$/.test(parts[2])) {
                         vpnModel.append({
-                            "name": parts[0],
-                            "type": parts[1],
-                            "active": parts[2] === "yes"
+                            "name": parts[1].replace(/\\([:\\])/g, "$1"),
+                            "type": parts[2],
+                            "active": parts[3] === "yes"
                         });
                     }
                 }
@@ -63,12 +67,20 @@ Rectangle {
         }
     }
 
-    // Auto-refresh VPNs every 2 seconds ONLY when the VPN tab is open
+    Process {
+        id: vpnMonitor
+        running: netMenuRoot.watchVpns
+        command: ["nmcli", "monitor"]
+        stdout: SplitParser {
+            onRead: if (netMenuRoot.watchVpns) vpnActionRefreshTimer.restart()
+        }
+    }
+
+    // Keep the list usable if NetworkManager's monitor exits.
     Timer {
         interval: 2000
-        running: netMenuRoot.isVpnTab && !GameModeService.active
+        running: netMenuRoot.watchVpns && !vpnMonitor.running
         repeat: true
-        triggeredOnStart: true
         onTriggered: fetchVpnsProcess.running = true
     }
 

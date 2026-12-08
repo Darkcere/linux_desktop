@@ -25,20 +25,20 @@ Item {
         property string endTime: "07:00"
     }
 
-    // Centralized command execution
     function applyNightLight(onlyIfRunning) {
         if (!service._settingsReady || !SettingsService.enableNightLight) return;
-        let temp = Math.round(service.temperature);
-        let cmd = onlyIfRunning 
-            ? "if pgrep -x hyprsunset >/dev/null; then pkill -x hyprsunset || true; sleep 0.1; nohup hyprsunset -t " + temp + " >/dev/null 2>&1 & disown; fi"
-            : "pkill -x hyprsunset || true; sleep 0.1; nohup hyprsunset -t " + temp + " >/dev/null 2>&1 & disown";
-        
-        Quickshell.execDetached({ command: ["bash", "-c", cmd] });
+        const temp = String(Math.round(service.temperature));
+        if (onlyIfRunning) {
+            Quickshell.execDetached({ command: ["hyprctl", "hyprsunset", "temperature", temp] });
+        } else {
+            const command = 'if pgrep -x hyprsunset >/dev/null; then exec hyprctl hyprsunset temperature "$1"; else exec hyprsunset -t "$1"; fi';
+            Quickshell.execDetached({ command: ["sh", "-c", command, "quickshell", temp] });
+        }
     }
     
     function stopNightLight() {
         temperatureDebounce.stop();
-        Quickshell.execDetached({ command: ["bash", "-c", "pkill -x hyprsunset"] });
+        Quickshell.execDetached({ command: ["pkill", "-x", "hyprsunset"] });
     }
     
     // Track the active state so we only trigger changes when crossing the threshold
@@ -77,7 +77,7 @@ Item {
 
     Timer {
         interval: 60000 
-        running: service.scheduleEnabled
+        running: service.scheduleEnabled && SettingsService.enableNightLight
         repeat: true
         onTriggered: checkSchedule()
     }

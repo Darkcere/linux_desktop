@@ -6,12 +6,12 @@ import QtQuick.Effects
 import Quickshell.Wayland
 import Quickshell.Io
 import Quickshell.Widgets
-import Quickshell.Services.Mpris
 import Quickshell.Services.Pam
 
 Scope {
     id: root
     
+    required property string wallpaperSource
     property bool isLocked: false
     property bool unlockInProgress: false
     property bool isUnlocking: false 
@@ -81,6 +81,7 @@ Scope {
                 id: screenRoot
                 anchors.fill: parent
 
+                readonly property real pixelRatio: lockSurfaceRoot.screen?.devicePixelRatio ?? 1
                 property real revealProgress: 0.0 
 
                 // ==========================================
@@ -97,7 +98,14 @@ Scope {
                         
                         Image {
                             anchors.fill: parent
-                            source: root.animate ? "file://" + Quickshell.env("HOME") + "/.current.wall" : ""
+                            Binding on source {
+                                delayed: true
+                                value: root.animate && screenRoot.width > 0 && screenRoot.height > 0
+                                    ? root.wallpaperSource : ""
+                            }
+                            sourceSize: Qt.size(
+                                Math.ceil(screenRoot.width * screenRoot.pixelRatio),
+                                Math.ceil(screenRoot.height * screenRoot.pixelRatio))
                             fillMode: Image.PreserveAspectCrop
                             asynchronous: true
                             z: -1 
@@ -176,7 +184,15 @@ Scope {
                                             Image {
                                                 id: profilePic
                                                 anchors.fill: parent
-                                                source: "file:///home/" + (Quickshell.env("USER") || "duarte") + "/.face.icon"
+                                                Binding on source {
+                                                    delayed: true
+                                                    value: profilePic.width > 0 && profilePic.height > 0
+                                                        ? "file:///home/" + (Quickshell.env("USER") || "duarte") + "/.face.icon"
+                                                        : ""
+                                                }
+                                                sourceSize: Qt.size(
+                                                    Math.ceil(width * screenRoot.pixelRatio),
+                                                    Math.ceil(height * screenRoot.pixelRatio))
                                                 fillMode: Image.PreserveAspectCrop
                                                 asynchronous: true
                                             }
@@ -315,7 +331,7 @@ Scope {
                                 width: 360; height: 74; radius: 37
                                 color: Qt.rgba(0, 0, 0, 0.4); border.color: Qt.rgba(255, 255, 255, 0.1); border.width: 1
                                 
-                                property var player: root.animate ? (Mpris.players.values[0] ?? null) : null
+                                property var player: root.animate ? MediaService.player : null
                                 opacity: player ? 1 : 0; visible: opacity > 0
                                 Behavior on opacity { enabled: !GameModeService.active; NumberAnimation { duration: 300 } }
 

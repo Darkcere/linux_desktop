@@ -1,156 +1,120 @@
 import QtQuick
-import Quickshell
-import Quickshell.Wayland // 💡 THE FIX: Required for the click-through Region mask!
 
-PopupWindow {
+Item {
     id: root
 
     property string text: ""
     property bool active: false
-    readonly property bool tooltipRequested: active && !GameModeService.active
     property int delay: 300
-    
-    property int topMargin: 6 
-    property string align: "center" 
-    property int xOffset: 0         
-    property int bridgeReach: 3     
-    property int windowPadding: 6
-    
     property Item targetItem: null
 
-    // 💡 THE FIX: Hard width/height commands for the physical window
-    width: tooltipBackground.width + Math.abs(root.xOffset) + (root.windowPadding * 2)
-    height: tooltipBackground.fullHeight + root.bridgeReach + root.windowPadding 
-    color: "transparent"
+    readonly property Item barSurface: {
+        for (let item = targetItem; item; item = item.parent) {
+            if (item.barTooltipSurface) return item.barTooltipSurface;
+        }
+        return null;
+    }
+    readonly property bool tooltipAllowed: (barSurface?.visible ?? false) && !GameModeService.active
+    readonly property bool tooltipRequested: tooltipAllowed && active && (targetItem?.visible ?? false) && text.length > 0
+    readonly property real edgeInset: barSurface?.edgeInset ?? 0
+    readonly property real availableWidth: barSurface?.width ?? 0
+    readonly property real shoulderRadius: Math.min(10, width / 7)
+    readonly property real preferredX: targetCenter - width / 2
+    readonly property bool nearLeft: preferredX <= edgeInset + shoulderRadius
+    readonly property bool nearRight: availableWidth - preferredX - width <= edgeInset + shoulderRadius
+    readonly property bool joinsLeftCorner: nearLeft && (!nearRight || targetCenter < availableWidth / 2 - 20)
+    readonly property bool joinsRightCorner: nearRight && (!nearLeft || targetCenter > availableWidth / 2 + 20)
+    readonly property real leftContentInset: Math.min(12 + (joinsLeftCorner ? 0 : shoulderRadius), width / 3)
+    readonly property real rightContentInset: Math.min(12 + (joinsRightCorner ? 0 : shoulderRadius), width / 3)
+    readonly property real contentWidth: Math.max(0, width - leftContentInset - rightContentInset)
+    readonly property real targetCenter: {
+        if (!barSurface || !targetItem) return 0;
 
-    // 💡 THE FIX: The Wayland click-through mask. 
-    // This absolutely guarantees the tooltip can NEVER steal the mouse hover 
-    // state away from your panel buttons!
-    mask: Region {}
+        let center = targetItem.width / 2;
+        for (let item = targetItem; item && item !== barSurface.parent; item = item.parent) {
+            center += item.x;
+        }
+        return center;
+    }
+    property real revealProgress: 0
+    property bool visualLoaded: false
 
-    anchor {
-        item: root.targetItem
-        edges: Edges.Bottom
-        
-        // 💡 THE FIX: Fast ternary evaluation instead of an if-return block
-        gravity: root.align === "left" ? (Edges.Bottom | Edges.Left) : 
-                 (root.align === "right" ? (Edges.Bottom | Edges.Right) : Edges.Bottom)
-                 
-        margins { 
-            top: root.topMargin - root.bridgeReach 
-            left: root.align === "left" ? -root.windowPadding : 0
-            right: root.align === "right" ? -root.windowPadding : 0
+    parent: barSurface
+    x: joinsLeftCorner ? 0 : joinsRightCorner ? availableWidth - width
+        : Math.max(edgeInset, Math.min(preferredX, availableWidth - edgeInset - width))
+    y: -(visuals.item?.strokeWidth ?? 0)
+    width: visuals.item ? Math.min(visuals.item.labelWidth + 44, 360, Math.max(0, availableWidth - 2 * edgeInset)) : 0
+    height: visuals.item ? (visuals.item.labelHeight + 16 + shoulderRadius) * revealProgress : 0
+    visible: tooltipAllowed && height > 0
+    clip: true
+
+    function animateTo(progress) {
+        revealAnimation.stop();
+        revealAnimation.to = progress;
+        revealAnimation.start();
+    }
+
+    onTooltipAllowedChanged: {
+        if (!tooltipAllowed) {
+            revealAnimation.stop();
+            revealProgress = 0;
+            visualLoaded = false;
         }
     }
 
-    // --- 1. The Spawn Sequence ---
+    onTooltipRequestedChanged: {
+        if (!tooltipRequested && tooltipAllowed && revealAnimation.to !== 0) {
+            animateTo(0);
+        }
+    }
+
     Timer {
-        id: spawnTimer
         interval: root.delay
         running: root.tooltipRequested
         onTriggered: {
-            root.visible = true; 
-            animTimer.start(); 
+            root.visualLoaded = true;
+            root.animateTo(1);
         }
     }
 
-    Timer {
-        id: animTimer
-        interval: 20 
-        onTriggered: tooltipBackground.show = true
+    NumberAnimation {
+        id: revealAnimation
+        target: root
+        property: "revealProgress"
+        duration: 180
+        easing.type: Easing.OutQuart
+        onFinished: if (to === 0) root.visualLoaded = false
     }
 
-    // --- 2. The Kill Sequence ---
-    onTooltipRequestedChanged: {
-        if (tooltipRequested) {
-            killTimer.stop(); 
-        } else {
-            spawnTimer.stop();
-            animTimer.stop();
-            tooltipBackground.show = false; 
-            if (GameModeService.active) root.visible = false;
-            else killTimer.start();
-        }
-    }
-
-    Timer {
-        id: killTimer
-        interval: 200 
-        onTriggered: root.visible = false 
-    }
-
-    // --- 3. The Visuals ---
-    Item {
+    Loader {
+        id: visuals
         anchors.fill: parent
-        anchors.margins: root.windowPadding
-        anchors.topMargin: 0 
+        active: root.visualLoaded
+        sourceComponent: Item {
+            readonly property alias labelWidth: label.implicitWidth
+            readonly property alias labelHeight: label.implicitHeight
+            readonly property alias strokeWidth: outline.strokeWidth
 
-        Item {
-            id: shiftWrapper
-            width: tooltipBackground.width
-            height: parent.height
-
-            anchors.top: parent.top
-            anchors.left: root.align === "left" ? parent.left : undefined
-            anchors.right: root.align === "right" ? parent.right : undefined
-            anchors.horizontalCenter: root.align === "center" ? parent.horizontalCenter : undefined
-            
-            anchors.leftMargin: root.align === "left" ? root.xOffset : 0
-            anchors.rightMargin: root.align === "right" ? -root.xOffset : 0
-            anchors.horizontalCenterOffset: root.align === "center" ? root.xOffset : 0
-
-            Rectangle {
-                id: tooltipBackground
-                property bool show: false
-                
-                // 💡 THE FIX: Removed the redundant contentWrapper Item. 
-                // The background reads the label's implicit size directly!
-                property int fullHeight: label.implicitHeight + 16
-                width: label.implicitWidth + 24
-                height: show ? fullHeight : 0
-                
-                anchors.top: parent.top
-                anchors.topMargin: root.bridgeReach
-                anchors.left: parent.left
-                
-                color: Colors.background
-                border.color: Colors.border
-                border.width: 2
-                radius: 8
-                clip: true 
-
-                opacity: show ? 1.0 : 0.0
-
-                Behavior on height { enabled: !GameModeService.active; NumberAnimation { duration: 200; easing.type: Easing.OutQuart } }
-                Behavior on opacity { enabled: !GameModeService.active; NumberAnimation { duration: 200; easing.type: Easing.OutQuart } }
-
-                Text {
-                    id: label
-                    anchors.centerIn: parent
-                    text: root.text
-                    color: Colors.text
-                    font.pixelSize: 11
-                    font.weight: 600
-                    horizontalAlignment: Text.AlignLeft
-                    verticalAlignment: Text.AlignVCenter
-                    lineHeight: 1.2 
-                }
+            BarAttachmentShape {
+                id: outline
+                anchors.fill: parent
+                shoulderRadius: root.shoulderRadius
+                bottomRadius: 8
+                joinsLeftCorner: root.joinsLeftCorner
+                joinsRightCorner: root.joinsRightCorner
             }
 
-            // THE BRIDGE
-            Rectangle {
-                id: seamlessBridge
-                opacity: tooltipBackground.opacity
-                visible: opacity > 0
-                
-                anchors.top: parent.top 
-                anchors.left: tooltipBackground.left
-                anchors.right: tooltipBackground.right
-                height: root.bridgeReach + 8 
-                color: Colors.background
-                
-                Rectangle { anchors.left: parent.left; width: 2; height: parent.height; color: Colors.border }
-                Rectangle { anchors.right: parent.right; width: 2; height: parent.height; color: Colors.border }
+            Text {
+                id: label
+                x: root.leftContentInset + (root.contentWidth - width) / 2
+                y: 8 + root.shoulderRadius
+                width: Math.max(1, Math.min(implicitWidth, root.contentWidth))
+                text: root.text
+                wrapMode: Text.Wrap
+                color: Colors.text
+                font.pixelSize: 11
+                font.weight: Font.DemiBold
+                lineHeight: 1.2
             }
         }
     }

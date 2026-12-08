@@ -11,6 +11,7 @@ Item {
     readonly property int itemCount: trayRepeater.count
     signal menuRequested(var trayItem)
     property bool traytooltip: true
+    property bool noSpacer: false
     property Item hoveredItem: null
     property string hoveredTitle: ""
 
@@ -20,6 +21,7 @@ Item {
         color: '#00040e0d'
         radius: 5
         Rectangle {
+            visible: !noSpacer
             implicitWidth: 2
             implicitHeight: 13
             radius: 1
@@ -113,6 +115,5 @@ Item {
         targetItem: trayContainerWrapper.hoveredItem || trayContainerWrapper
         active: trayContainerWrapper.hoveredItem !== null && traytooltip
         text: trayContainerWrapper.hoveredTitle
-        topMargin: 22
     }
 }

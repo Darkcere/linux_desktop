@@ -1,7 +1,4 @@
 import QtQuick
-import Quickshell
-import Quickshell.Services.Mpris
-import QtQuick.Effects
 import Quickshell.Widgets
 
 Rectangle {
@@ -12,36 +9,8 @@ Rectangle {
     property bool mediaEnabled: SettingsService.enableMedia
     enabled: mediaEnabled && root.Window.visibility !== Window.Hidden
     property bool isDashboardopen: false
-    property string lastPlayerName: ""
-    onPlayerChanged: Qt.callLater(root.rememberPlayer)
-
-    function rememberPlayer() {
-        const name = root.player?.dbusName;
-        if (name && name !== root.lastPlayerName) root.lastPlayerName = name;
-    }
-
-    property var player: {
-        const rawList = Mpris.players.values;
-        if (!rawList || rawList.length === 0) return null;
-        
-        const validPlayers = rawList.filter(p => !p.dbusName.includes("playerctld"));
-        if (validPlayers.length === 0) return null;
-
-        // 1. Prioritize whoever is actively playing right now
-        for (let i = 0; i < validPlayers.length; i++) {
-            if (validPlayers[i].isPlaying) return validPlayers[i];
-        }
-        
-        // 2. 💡 THE FIX: If nobody is playing, stick to the player we were just looking at!
-        if (root.lastPlayerName !== "") {
-            for (let i = 0; i < validPlayers.length; i++) {
-                if (validPlayers[i].dbusName === root.lastPlayerName) return validPlayers[i];
-            }
-        }
-        
-        // 3. Fallback to the first available player
-        return validPlayers[0];
-    }
+    readonly property bool showMediaContent: root.enabled && root.visible && !root.isDashboardopen
+    readonly property var player: MediaService.player
 
     // --- PROPERTIES ---
     property string title: player?.trackTitle || ""
@@ -57,7 +26,7 @@ Rectangle {
         anchors.topMargin: 1
         spacing: 6
         Loader {   
-            active: root.player !== null && !root.isDashboardopen// Unloads from memory when BT menu is open
+            active: root.showMediaContent && root.player !== null
             visible: active
             sourceComponent: Component {
                 Item {
@@ -177,7 +146,7 @@ Rectangle {
             anchors.verticalCenter: parent.verticalCenter
             anchors.verticalCenterOffset: -1
             z: -1
-            active: root.mediaEnabled && SettingsService.enableVisualizer && !GameModeService.active
+            active: root.showMediaContent && SettingsService.enableVisualizer && !GameModeService.active
             visible: active
             sourceComponent: Cavavisualizer {}
         }
@@ -213,7 +182,6 @@ Rectangle {
                 let artistInfo = root.artist ? "\n󰠃  " + root.artist : "";
                 return "󰝚  " + root.title + artistInfo + albumInfo;
             }
-            topMargin: 21
         }
     }
 }

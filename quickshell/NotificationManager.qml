@@ -11,6 +11,7 @@ Singleton {
     id: root
 
     component Notif: QtObject {
+        id: entry
         required property int id
         property Notification notification
         property list<var> actions: notification?.actions.map(action => ({
@@ -29,7 +30,12 @@ Singleton {
         property string replaceKey: ""
         property var localActionHandlers: ({})
         property int popupDuration: -1
-        property Timer timer
+        property double popupStartedAt: 0
+        property double popupHoveredSince: 0
+        readonly property double popupDeadline: {
+            const duration = root.popupTimeout(entry);
+            return duration > 0 ? popupStartedAt + duration : 0;
+        }
 
         property string cachedAppIcon: ""
         property string cachedImage: ""
@@ -54,20 +60,14 @@ Singleton {
                         cachedImage = cachedData;
                     });
                 }
-
-                notification.closed.connect(function (reason) {
-                    if (reason === 3) {
-                        root.discardNotification(id);
-                    }
-                });
             }
         }
 
-        Component.onDestruction: {
-            if (timer) {
-                timer.stop();
-                timer.destroy();
-                timer = null;
+        property Connections notificationConnections: Connections {
+            target: entry.notification
+            function onClosed(reason) {
+                if (reason === NotificationCloseReason.CloseRequested)
+                    root.discardNotification(entry.id, reason);
             }
         }
     }
@@ -91,43 +91,6 @@ Singleton {
         };
     }
 
-    component NotifTimer: Timer {
-        required property int id
-        property bool isPaused: false
-        property real startTime: Date.now()
-
-        property var suspendConnections: Connections {
-            target: SuspendManager
-            function onWakingUp() {
-                if (!isPaused) {
-                    wakeStartTimer.restart();
-                }
-            }
-        }
-
-        property var wakeStartTimer: Timer {
-            id: wakeStartTimer
-            interval: 1000
-            repeat: false
-            onTriggered: if (!isPaused) parent.start()
-        }
-
-        running: !isPaused && !SuspendManager.isSuspending && interval > 0
-        onTriggered: root.timeoutNotification(id)
-
-        function pause() {
-            isPaused = true;
-            stop();
-        }
-
-        function resume() {
-            isPaused = false;
-            if (!SuspendManager.isSuspending && interval > 0) {
-                start();
-            }
-        }
-    }
-
     readonly property bool silent: SettingsService.doNotDisturb || GameModeService.active
     property list<Notif> list: []
     property int maxLiveNotifications: 200
@@ -139,7 +102,18 @@ Singleton {
     property var totalCounts: ({}) 
 
     Component { id: notifComponent; Notif {} }
-    Component { id: notifTimerComponent; NotifTimer {} }
+
+    Timer {
+        interval: 200
+        repeat: true
+        running: root.popupList.some(notif => notif.popupDeadline > 0 && !notif.popupHoveredSince)
+        onTriggered: {
+            const now = Date.now();
+            const expired = root.popupList.filter(notif => !notif.popupHoveredSince
+                && notif.popupDeadline > 0 && notif.popupDeadline <= now);
+            expired.forEach(notif => notif.popup = false);
+        }
+    }
 
     // 💡 THE FIX 1: Native async settings cache instead of FileView!
     Settings {
@@ -212,7 +186,7 @@ Singleton {
 
             const oldest = root.list[oldestIndex];
             root.list.splice(oldestIndex, 1);
-            destroyNotification(oldest);
+            destroyNotification(oldest, NotificationCloseReason.Expired);
         }
         triggerListChange();
     }
@@ -235,23 +209,24 @@ Singleton {
         if (!notif || root.popupInhibited) return;
 
         notif.popupDuration = interval;
+        notif.popupStartedAt = Date.now();
         notif.popup = true;
-        notif.timer = notifTimerComponent.createObject(root, {
-            "id": notif.id,
-            "interval": root.popupTimeout(notif)
-        });
 
         const activePopups = root.list.filter(item => item && item.popup);
         activePopups.sort((a, b) => b.time - a.time);
         for (let i = root.maxPopupNotifications; i < activePopups.length; i++) {
             activePopups[i].popup = false;
-            if (activePopups[i].timer) {
-                activePopups[i].timer.stop();
-                activePopups[i].timer.destroy();
-                activePopups[i].timer = null;
-            }
         }
-        triggerListChange();
+    }
+
+    function setPopupHovered(notif, hovered) {
+        if (!notif?.popup) return;
+        if (hovered && !notif.popupHoveredSince) {
+            notif.popupHoveredSince = Date.now();
+        } else if (!hovered && notif.popupHoveredSince) {
+            notif.popupStartedAt += Date.now() - notif.popupHoveredSince;
+            notif.popupHoveredSince = 0;
+        }
     }
 
     function limitNotificationsPerSummary(notifications) {
@@ -346,7 +321,6 @@ Singleton {
     signal notify(notification: var)
     signal discard(id: var)
     signal discardAll
-    signal timeout(id: var)
 
     NotificationServer {
         id: notifServer
@@ -372,11 +346,9 @@ Singleton {
                 "time": Date.now()
             });
 
-            Qt.callLater(() => {
-                appendNotification(newNotifObject);
-                showPopup(newNotifObject, notification.expireTimeout < 0 ? SettingsService.notificationDuration : notification.expireTimeout);
-                saveNotifications();
-            });
+            appendNotification(newNotifObject);
+            showPopup(newNotifObject, notification.expireTimeout);
+            saveNotifications();
 
             root.notify(newNotifObject);
         }
@@ -405,7 +377,6 @@ Singleton {
             "historyPriority": options.historyPriority || 0,
             "replaceKey": options.replaceKey || "",
             "localActionHandlers": options.actionHandlers || {},
-            "popup": !root.popupInhibited && options.popup !== false,
             "isCached": false
         });
 
@@ -439,28 +410,23 @@ Singleton {
         });
     }
 
-    function destroyNotification(notif) {
+    function destroyNotification(notif, reason = NotificationCloseReason.Dismissed) {
         if (!notif) return;
-        if (notif.timer) {
-            notif.timer.stop();
-            notif.timer.destroy();
-            notif.timer = null;
+        if (notif.notification?.tracked) {
+            if (reason === NotificationCloseReason.Expired) notif.notification.expire();
+            if (reason === NotificationCloseReason.Dismissed) notif.notification.dismiss();
         }
         notif.destroy();
     }
 
-    function discardNotification(id) {
+    function discardNotification(id, reason = NotificationCloseReason.Dismissed) {
         const index = root.list.findIndex(notif => notif.id === id);
-        const notifServerIndex = notifServer.trackedNotifications.values.findIndex(notif => notif.id + root.idOffset === id);
         if (index !== -1) {
             const removedNotif = root.list[index];
             root.list.splice(index, 1);
             triggerListChange();
-            destroyNotification(removedNotif);
+            destroyNotification(removedNotif, reason);
             saveNotifications();
-        }
-        if (notifServerIndex !== -1) {
-            notifServer.trackedNotifications.values[notifServerIndex].dismiss();
         }
         root.discard(id);
     }
@@ -478,53 +444,20 @@ Singleton {
             const removedNotifications = root.list.filter(notif => idsMap[notif.id]);
             root.list = newList;
             triggerListChange();
-            removedNotifications.forEach(destroyNotification);
+            removedNotifications.forEach(notif => destroyNotification(notif));
             saveNotifications();
         }
 
-        ids.forEach(id => {
-            const notifServerIndex = notifServer.trackedNotifications.values.findIndex(notif => notif.id + root.idOffset === id);
-            if (notifServerIndex !== -1) {
-                notifServer.trackedNotifications.values[notifServerIndex].dismiss();
-            }
-            root.discard(id);
-        });
+        ids.forEach(id => root.discard(id));
     }
 
     function discardAllNotifications() {
         const removedNotifications = root.list.slice();
         root.list = [];
         triggerListChange();
-        removedNotifications.forEach(destroyNotification);
+        removedNotifications.forEach(notif => destroyNotification(notif));
         saveNotifications();
-        notifServer.trackedNotifications.values.forEach(notif => { notif.dismiss(); });
         root.discardAll();
-    }
-
-    signal timeoutWithAnimation(id: var)
-
-    Timer {
-        id: timeoutAnimationTimer
-        interval: 350
-        running: false
-        repeat: false
-        property int notificationId: -1
-        onTriggered: {
-            const index = root.list.findIndex(notif => notif.id === notificationId);
-            if (index !== -1 && root.list[index] != null) root.list[index].popup = false;
-            root.timeout(notificationId);
-        }
-    }
-
-    function timeoutNotification(id) {
-        root.timeoutWithAnimation(id);
-        timeoutAnimationTimer.notificationId = id;
-        timeoutAnimationTimer.restart();
-    }
-
-    function timeoutAll() {
-        root.popupList.forEach(notif => { root.timeout(notif.id); });
-        root.popupList.forEach(notif => { notif.popup = false; });
     }
 
     function attemptInvokeAction(id, notifIdentifier, autoDiscard = true) {
@@ -544,31 +477,8 @@ Singleton {
         if (autoDiscard) root.discardNotification(id);
     }
 
-    function pauseGroupTimers(appName) {
-        root.popupList.forEach(notif => { if (notif.appName === appName && notif.timer) notif.timer.pause(); });
-    }
-
-    function resumeGroupTimers(appName) {
-        root.popupList.forEach(notif => { if (notif.appName === appName && notif.timer) notif.timer.resume(); });
-    }
-
-    function pauseAllTimers() {
-        root.popupList.forEach(notif => { if (notif.timer) notif.timer.pause(); });
-    }
-
-    function resumeAllTimers() {
-        root.popupList.forEach(notif => { if (notif.timer) notif.timer.resume(); });
-    }
-
     function hideAllPopups() {
-        root.popupList.forEach(notif => {
-            notif.popup = false;
-            if (notif.timer) {
-                notif.timer.stop();
-                notif.timer.destroy();
-                notif.timer = null;
-            }
-        });
+        root.popupList.forEach(notif => notif.popup = false);
     }
 
     function triggerListChange() {

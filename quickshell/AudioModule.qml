@@ -103,6 +103,5 @@ Row {
             
             return sourceText + " | " + sinkText + "\nRight click to open Menu";
         }
-        topMargin: 25
     }
 }

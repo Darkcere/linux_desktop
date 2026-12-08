@@ -1,9 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls
-import QtCore
-import Quickshell
-import Quickshell.Io
 
 Rectangle {
     id: root
@@ -13,20 +10,6 @@ Rectangle {
     radius: 20
 
     signal closeRequested()
-
-    Timer {
-        id: scrollTimer
-        interval: 250
-        repeat: false
-        onTriggered: NightLightService.applyNightLight(true)
-    }
-
-    function applyNightLight() {
-        let temp = Math.round(nlSettings.temperature);
-        // 💡 Only applies the new temp visually if hyprsunset is currently running
-        let cmd = "if pgrep -x hyprsunset >/dev/null; then pkill -x hyprsunset || true; sleep 0.1; nohup hyprsunset -t " + temp + " >/dev/null 2>&1 & disown; fi";
-        Quickshell.execDetached({ command: ["bash", "-c", cmd] });
-    }
 
     ColumnLayout {
         anchors.fill: parent
@@ -88,32 +71,19 @@ Rectangle {
                 to: 6500   
                 stepSize: 100
                 
-                // 💡 THE FIX: Set the initial value directly so it loads 
-                // BEFORE onValueChanged has a chance to trigger
                 value: NightLightService.temperature
+                onMoved: NightLightService.temperature = Math.round(value)
 
-                onValueChanged: {
-                    // Only update the setting if it actually differs from the slider
-                    if (NightLightService.temperature !== Math.round(value)) {
-                        NightLightService.temperature = Math.round(value);
-                    }
-                }
-                
-                onPressedChanged: {
-                    if (!pressed) NightLightService.applyNightLight(true);
-                }
-                
                 MouseArea {
                     anchors.fill: parent
-                    acceptedButtons: Qt.NoButton 
-                    onWheel: (wheel) => {
-                        let delta = wheel.angleDelta.y > 0 ? 100 : -100;
-                        tempSlider.value = Math.min(6500, Math.max(2500, tempSlider.value + delta));
-                        scrollTimer.restart(); 
+                    acceptedButtons: Qt.NoButton
+                    onWheel: wheel => {
+                        const delta = wheel.angleDelta.y > 0 ? 100 : -100;
+                        NightLightService.temperature = Math.min(6500, Math.max(2500, NightLightService.temperature + delta));
                         wheel.accepted = true;
                     }
                 }
-                
+
                 background: Rectangle {
                     x: tempSlider.leftPadding
                     y: tempSlider.topPadding + tempSlider.availableHeight / 2 - height / 2

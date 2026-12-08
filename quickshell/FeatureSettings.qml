@@ -23,7 +23,7 @@ Pane {
     signal closeRequested()
     property string searchText: ""
     property string selectedSection: "Main bar"
-    readonly property var sections: ["Desktop", "Main bar", "Secondary bar", "Bar media", "Dashboard", "Notifications", "OSD", "Night light", "Modules"]
+    readonly property var sections: ["Desktop", "Main bar", "Secondary bar", "Active clock", "Inactive clock", "Bar media", "Dashboard", "Notifications", "OSD", "Night light", "Modules"]
     readonly property bool searching: searchText.trim().length > 0
 
     function row(section, label, description, key, kind = "toggle", defaultValue = true, options = [], service = "shell") {
@@ -41,26 +41,44 @@ Pane {
         { label: "When the active monitor is fullscreen", value: 2 }
     ]
 
+    readonly property var popupMonitorOptions: [
+        { label: "Automatic", value: "auto" },
+        { label: "Active monitor", value: "active" },
+        { label: "Inactive monitor", value: "inactive" }
+    ]
+
+    readonly property var popupPositionOptions: [
+        { label: "Top left", value: "top-left" },
+        { label: "Top center", value: "top-center" },
+        { label: "Top right", value: "top-right" },
+        { label: "Bottom left", value: "bottom-left" },
+        { label: "Bottom center", value: "bottom-center" },
+        { label: "Bottom right", value: "bottom-right" }
+    ]
+
     readonly property var rows: [
         row("Main bar", "Enable main bar", "Show the full top bar.", "enableBar"),
         row("Main bar", "Monitor", "Changing this placement moves the secondary bar to the other monitor.", "mainBarMonitor", "choice", "active", monitorOptions),
         row("Main bar", "Hide bars in fullscreen", "Hide each bar when an app is fullscreen on its monitor.", "hideBarInFullscreen"),
-        row("Main bar", "Show clock", "Display the main bar's clock.", "mainBarShowClock"),
-        row("Main bar", "24-hour clock", "Use 18:30 instead of 6:30 PM on the main bar.", "clockUse24Hour"),
-        row("Main bar", "Show seconds", "Display seconds by default on the main bar.", "clockShowSeconds", "toggle", false),
-        row("Main bar", "Show date", "Include the weekday and date on the main bar.", "clockShowDate", "toggle", false),
         row("Main bar", "System tray", "Show background application icons on the main bar.", "enableTray"),
+        row("Main bar", "Always show CAVA", "Keep the visualizer visible without an open player when Bar media allows it.", "mainBarAlwaysShowCava"),
         row("Secondary bar", "Enable secondary bar", "Show the compact bar independently of the main bar.", "enableInactiveBar"),
         row("Secondary bar", "Monitor", "Changing this placement moves the main bar to the other monitor.", "secondaryBarMonitor", "choice", "inactive", monitorOptions),
-        row("Secondary bar", "Show clock", "Display the secondary bar's clock.", "secondaryBarShowClock"),
-        row("Secondary bar", "24-hour clock", "Use 18:30 instead of 6:30 PM on the secondary bar.", "secondaryClockUse24Hour"),
-        row("Secondary bar", "Show seconds", "Display seconds by default on the secondary bar.", "secondaryClockShowSeconds", "toggle", false),
-        row("Secondary bar", "Show date", "Include the weekday and date on the secondary bar.", "secondaryClockShowDate", "toggle", false),
+        row("Secondary bar", "Always show CAVA", "Keep the visualizer visible without an open player when Bar media allows it.", "secondaryBarAlwaysShowCava"),
+        row("Active clock", "Show clock", "Display the clock on the focused monitor.", "activeClockVisible"),
+        row("Active clock", "24-hour clock", "Use 18:30 instead of 6:30 PM on the focused monitor.", "activeClockUse24Hour"),
+        row("Active clock", "Show seconds", "Display seconds by default.", "activeClockShowSeconds", "toggle", false),
+        row("Active clock", "Show date", "Include the weekday and date.", "activeClockShowDate", "toggle", false),
+        row("Active clock", "Toggle clock details on click", "Left-click the clock to toggle the date and seconds.", "activeClockShowDetailsOnClick"),
+        row("Inactive clock", "Show clock", "Display the clock on the monitor without focus.", "inactiveClockVisible"),
+        row("Inactive clock", "24-hour clock", "Use 18:30 instead of 6:30 PM on the monitor without focus.", "inactiveClockUse24Hour"),
+        row("Inactive clock", "Show seconds", "Display seconds by default.", "inactiveClockShowSeconds", "toggle", false),
+        row("Inactive clock", "Show date", "Include the weekday and date.", "inactiveClockShowDate", "toggle", false),
+        row("Inactive clock", "Toggle clock details on click", "Left-click the clock to toggle the date and seconds.", "inactiveClockShowDetailsOnClick"),
         row("Bar media", "Active monitor", "Choose when the bar on the focused monitor shows playback controls.", "activeBarMediaMode", "choice", 1, barMediaOptions),
         row("Bar media", "Inactive monitor", "Choose when the bar on the other monitor shows playback controls.", "inactiveBarMediaMode", "choice", 2, barMediaOptions),
         row("Desktop", "Desktop wallpaper", "Render the wallpaper on each monitor.", "enableWallpaper"),
         row("Dashboard", "Media controls", "Show playback controls in the dashboard.", "enableMedia"),
-        row("Desktop", "Audio visualizer", "Animate the Cava visualizer while audio is playing.", "enableVisualizer"),
         row("Dashboard", "System statistics", "Show CPU, GPU, memory, and disk usage.", "enableSystemStats"),
         row("Dashboard", "Statistics refresh", "Slower updates reduce background work while the dashboard is open.", "statsInterval", "choice", 2500, [{label:"1 second",value:1000},{label:"2.5 seconds",value:2500},{label:"5 seconds",value:5000},{label:"10 seconds",value:10000}]),
         row("Dashboard", "Network monitor", "Show live upload and download graphs.", "enableNetworkMonitor"),
@@ -72,6 +90,11 @@ Pane {
         row("Notifications", "Keep history after restart", "Save and restore notifications across shell restarts. Turning this off clears saved history and keeps only this session’s notifications.", "cacheNotifications"),
         row("Notifications", "Do not disturb", "Silence popups while keeping notification history.", "doNotDisturb", "toggle", false),
         row("Notifications", "Popup banners", "Display incoming notifications above the desktop.", "enableNotificationPopups"),
+        row("Notifications", "Popup monitor", "Automatic follows focus and uses the other monitor during fullscreen when available.", "notificationPopupMonitor", "choice", "auto", popupMonitorOptions),
+        row("Notifications", "Active popup position", "Choose where banners appear on the focused monitor.", "activeNotificationPopupPosition", "choice", "top-right", popupPositionOptions),
+        row("Notifications", "Attach active popups to bar", "Join top-positioned banners to the bar on the focused monitor when its dropdown is closed.", "activeNotificationPopupAttached"),
+        row("Notifications", "Inactive popup position", "Choose where banners appear on the monitor without focus.", "inactiveNotificationPopupPosition", "choice", "top-right", popupPositionOptions),
+        row("Notifications", "Attach inactive popups to bar", "Join top-positioned banners to the bar on the monitor without focus when its dropdown is closed.", "inactiveNotificationPopupAttached"),
         row("Notifications", "Popup duration", "Default duration. Application timeouts are respected; critical alerts stay visible.", "notificationDuration", "choice", 6000, [{label:"3 seconds",value:3000},{label:"6 seconds",value:6000},{label:"10 seconds",value:10000},{label:"15 seconds",value:15000}]),
         row("Notifications", "Maximum popups", "Limit the number of banners shown together.", "notificationPopupLimit", "choice", 5, [{label:"1 banner",value:1},{label:"3 banners",value:3},{label:"5 banners",value:5}]),
         row("OSD", "Volume overlays", "Show feedback when speaker volume or microphone mute changes.", "enableOsd"),

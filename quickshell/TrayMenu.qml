@@ -7,14 +7,17 @@ Item {
 
     property var activeItem: null
     property bool isOpen: false
+    readonly property bool menuReady: menuItems.count > 0 && menuLayout.implicitWidth > 0
+        && menuLayout.implicitHeight > 0
 
     signal closeRequested()
     Shortcut {
         sequence: "Escape"
-        onActivated: root.closeRequested()
+        enabled: menuRoot.isOpen
+        onActivated: menuRoot.closeRequested()
     }
 
-    implicitWidth: menuLayout.implicitWidth 
+    implicitWidth: menuLayout.implicitWidth + 12
     implicitHeight: menuLayout.implicitHeight + 12
 
     QsMenuOpener {
@@ -31,6 +34,7 @@ Item {
         spacing: 2
 
         Repeater {
+            id: menuItems
             model: menuOpener.children ? menuOpener.children.values : []
 
             delegate: ColumnLayout {
@@ -60,7 +64,7 @@ Item {
                     Layout.fillWidth: true
                     implicitHeight: 24
                     
-                    implicitWidth: Math.max(160, mainText.contentWidth + 40)
+                    implicitWidth: Math.max(160, mainText.implicitWidth + 40)
                     
                     color: itemMouseArea.containsMouse ? Colors.workspaceactive : "transparent"
                     radius: 3
@@ -166,7 +170,7 @@ Item {
                                     visible: !modelData.isSeparator
                                     Layout.fillWidth: true
                                     implicitHeight: 24
-                                    implicitWidth: Math.max(160, subMenuText.contentWidth + 40)
+                                    implicitWidth: Math.max(160, subMenuText.implicitWidth + 40)
                                     color: subItemMouseArea.containsMouse ? Colors.workspaceactive : "transparent"
                                     radius: 3
                                     

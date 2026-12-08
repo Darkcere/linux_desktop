@@ -8,24 +8,33 @@ PanelWindow {
     property string activeView: ""
     property bool isOpen: activeView !== ""
     property bool skipCloseAnimation: false
-    readonly property bool keepLoaded: isOpen || (!skipCloseAnimation && (hasAttachedBar ? revealProgress > 0
+    readonly property bool keepLoaded: isOpen || trayOpening || (!skipCloseAnimation && (hasAttachedBar ? revealProgress > 0
         : visualBox.opacity > 0.01 || widthAnimation.running || heightAnimation.running))
     property string lastActiveView: ""
+    readonly property Item wallpaperMount: SettingsService.enableWallpaperPicker
+        && displayedView === "wallpaper" ? wallpaperPickerSlot : null
     property real mainBarWidth: 0
     property real mainBarInset: 0
     property real mainBarHeight: 0
     readonly property bool hasMainBar: mainBarWidth > 0
     readonly property real mainBarMergeProgress: hasMainBar ? revealProgress : 0
     readonly property real mainBarMergeRightAlignment: visualBox.rightAlignment
-    property real secondaryBarWidth: 0
-    property real secondaryBarHeight: 0
-    readonly property bool centeredUnderSecondaryBar: !hasMainBar && secondaryBarWidth > 0
+    property SecondaryBar secondaryBar: null
+    // The bar's layout can change when reparented onto this surface.
+    readonly property bool centeredUnderSecondaryBar: !hasMainBar && secondaryBar !== null
     readonly property bool hasAttachedBar: hasMainBar || centeredUnderSecondaryBar
-    readonly property real attachedBarWidth: hasMainBar ? mainBarWidth : secondaryBarWidth
-    readonly property real attachedBarHeight: hasMainBar ? mainBarHeight : centeredUnderSecondaryBar ? secondaryBarHeight : 0
+    readonly property real attachedBarWidth: hasMainBar ? mainBarWidth : (secondaryBar?.restingWidth ?? 0)
+    readonly property real attachedBarHeight: hasMainBar ? mainBarHeight : (secondaryBar?.implicitHeight ?? 0)
     readonly property Item barSurface: hasAttachedBar ? mergeSurface : null
+    readonly property Item notificationSurface: hasAttachedBar && !keepLoaded ? notificationLayer : null
+    property Item notificationInputItem: null
+    property real notificationBarWidth: 0
     readonly property bool mergingSecondaryBar: centeredUnderSecondaryBar && revealProgress > 0
     readonly property bool compactSecondaryClock: centeredUnderSecondaryBar && revealProgress === 1 && activeView === "powermenu"
+    onHasAttachedBarChanged: {
+        if (!hasAttachedBar && !isOpen && revealProgress > 0) dismissImmediately();
+    }
+
     onIsOpenChanged: {
         if (isOpen) skipCloseAnimation = false;
 
@@ -39,6 +48,9 @@ PanelWindow {
         }
     }
     property var currentTrayItem: null
+    property bool trayOpening: false
+    onTrayOpeningChanged: if (!trayOpening) trayOpenTimeout.stop()
+    property size trayMenuSize: Qt.size(0, 0)
     property string pendingAppSearch: ""
     property bool isGameMode: false
     // 💡 THE LOCK: True whenever Polkit is actively prompting
@@ -47,7 +59,7 @@ PanelWindow {
     // ⚡ O(1) DYNAMIC MORPHING DIMENSIONS (Massive performance boost over dictionary objects)
     function getDropWidth(view) {
         switch(view) {
-            case "tray": return trayMenuView.item ? trayMenuView.item.implicitWidth : 600; 
+            case "tray": return trayMenuSize.width;
             case "dashboard": return 1080;
             case "wallpaper":
             case "clipboard": return 950;
@@ -63,7 +75,7 @@ PanelWindow {
 
     function getDropHeight(view) {
         switch(view) {
-            case "tray": return trayMenuView.item ? trayMenuView.item.implicitHeight : 450; 
+            case "tray": return trayMenuSize.height;
             case "dashboard": return 400;
             case "wallpaper": return 500;
             case "tools": return 570;
@@ -93,6 +105,7 @@ PanelWindow {
     }
 
     onActiveViewChanged: {
+        if (activeView !== "tray") trayOpening = false;
         if (activeView !== "") {
             lastActiveView = activeView
         }
@@ -100,6 +113,7 @@ PanelWindow {
     
     signal closeRequested()
     onCloseRequested: {
+        root.trayOpening = false;
         root.activeView = ""
         root.pendingAppSearch = "" // 💡 Clear leftover search state on close
     }
@@ -117,22 +131,46 @@ PanelWindow {
     function toggleNotifications() { if (!isPolkitLocked && SettingsService.enableNotifications) root.activeView = (root.activeView === "notifications") ? "" : "notifications" }
     function toggleTrayMenu(trayItem) {
         if (isPolkitLocked) return;
-        if (root.activeView === "tray" && root.currentTrayItem === trayItem) {
-            root.closeRequested()
-        } else {
-            root.currentTrayItem = trayItem
-            root.activeView = "tray"
+        if ((root.trayOpening || root.activeView === "tray") && root.currentTrayItem === trayItem) {
+            root.closeRequested();
+            return;
+        }
+
+        root.currentTrayItem = trayItem;
+        root.trayOpening = true;
+        trayOpenTimeout.restart();
+        Qt.callLater(root.syncTrayMenuSize);
+    }
+
+    function syncTrayMenuSize() {
+        const menu = trayMenuView.item;
+        if (!menu?.menuReady || (!root.trayOpening && root.activeView !== "tray")) return;
+
+        // Measure the loaded menu before the reveal starts moving the bar.
+        root.trayMenuSize = Qt.size(Math.ceil(menu.implicitWidth), Math.ceil(menu.implicitHeight));
+        if (root.trayOpening) {
+            root.activeView = "tray";
+            root.trayOpening = false;
+        }
+    }
+
+    Timer {
+        id: trayOpenTimeout
+        interval: 2000
+        onTriggered: {
+            if (root.activeView === "tray") root.closeRequested();
+            else root.trayOpening = false;
         }
     }
     
     function toggleApps() { if (!isPolkitLocked && SettingsService.enableLauncher) root.activeView = (root.activeView === "apps") ? "" : "apps" }
     function toggleWallpaperPicker() { if (!isPolkitLocked && SettingsService.enableWallpaperPicker) root.activeView = (root.activeView === "wallpaper") ? "" : "wallpaper" }
+    signal wallpaperRandomRequested()
+
     function openWallpaperPicker() {
         if (isPolkitLocked || !SettingsService.enableWallpaperPicker) return;
         if (root.activeView === "wallpaper") {
-            if (wallpaperPickerLoader.item) {
-                wallpaperPickerLoader.item.rollRandomWallpaper()
-            }
+            wallpaperRandomRequested();
         } else {
             root.activeView = "wallpaper"
         }
@@ -163,6 +201,10 @@ PanelWindow {
     Region {
         id: idleInputRegion
         item: root.barSurface
+        Region {
+            intersection: Intersection.Combine
+            item: root.notificationInputItem
+        }
     }
     
     // --- CLICK AND KEY CATCHER ---
@@ -213,12 +255,45 @@ PanelWindow {
         }
     }
 
+    function attachmentJoins(layer, corner) {
+        for (const child of layer.children) {
+            if (child?.visible && child[corner] === true) return true;
+        }
+        return false;
+    }
+
     Item {
         id: mergeSurface
-        x: visualBox.x
-        width: visualBox.width
+        readonly property Item barTooltipSurface: tooltipSurface
+        readonly property bool joinsLeftCorner: root.attachmentJoins(tooltipSurface, "joinsLeftCorner")
+            || root.attachmentJoins(notificationLayer, "joinsLeftCorner")
+        readonly property bool joinsRightCorner: root.attachmentJoins(tooltipSurface, "joinsRightCorner")
+            || root.attachmentJoins(notificationLayer, "joinsRightCorner")
+
+        x: visualBox.x - (width - visualBox.width) / 2
+        width: root.centeredUnderSecondaryBar ? Math.max(visualBox.width, root.notificationBarWidth) : visualBox.width
         height: root.attachedBarHeight
         z: 1
+
+        Item {
+            id: tooltipSurface
+            readonly property int edgeInset: root.centeredUnderSecondaryBar ? 12 : 5
+
+            y: parent.height
+            width: parent.width
+            visible: root.hasAttachedBar && !root.keepLoaded && !root.notificationInputItem
+            z: 2
+        }
+
+        Item {
+            id: notificationLayer
+            readonly property int edgeInset: root.centeredUnderSecondaryBar ? 12 : 5
+            readonly property real restingWidth: visualBox.width
+
+            y: parent.height
+            width: parent.width
+            z: 3
+        }
     }
 
     Item {
@@ -226,10 +301,12 @@ PanelWindow {
         anchors.top: parent.top
         anchors.topMargin: root.attachedBarHeight
         clip: root.hasAttachedBar
-        visible: !root.skipCloseAnimation
+        visible: !root.skipCloseAnimation && opacity > 0.01
 
         property real rightAlignment: root.isRightAligned ? 1 : 0
-        property real menuWidth: root.hasMainBar ? Math.min(root.currentDropWidth, root.mainBarWidth) : root.currentDropWidth
+        property real menuWidth: root.hasMainBar ? Math.min(root.currentDropWidth, root.mainBarWidth)
+            : root.centeredUnderSecondaryBar && root.lastActiveView === "tray"
+                ? Math.max(root.currentDropWidth, root.secondaryBar.minimumTrayMenuWidth) : root.currentDropWidth
         property real menuHeight: root.currentDropHeight
         readonly property real inset: root.hasMainBar ? root.mainBarInset : 8
         x: (parent.width - width) / 2 * (1 + rightAlignment) - inset * rightAlignment
@@ -248,9 +325,9 @@ PanelWindow {
         }
 
         width: root.hasAttachedBar ? root.attachedBarWidth + (menuWidth - root.attachedBarWidth) * root.revealProgress
-            : root.isOpen ? root.currentDropWidth : parent.width - 14
+            : root.currentDropWidth
         height: root.hasAttachedBar ? menuHeight * root.revealProgress : root.isOpen ? root.currentDropHeight : 0
-        opacity: root.hasAttachedBar || root.isOpen ? 1 : 0
+        opacity: root.isOpen || (root.hasAttachedBar && root.revealProgress > 0) ? 1 : 0
 
         Behavior on width {
             enabled: !root.hasAttachedBar && !root.isGameMode && !root.skipCloseAnimation
@@ -313,39 +390,35 @@ PanelWindow {
                 
                 Loader {
                     id: trayMenuView
-                    active: root.displayedView === "tray"
-
-                    
+                    active: root.trayOpening || root.displayedView === "tray"
                     anchors.fill: parent
-                    opacity: root.displayedView === "tray" ? 1 : 0
-                    visible: opacity > 0
+                    opacity: root.displayedView === "tray" && !root.trayOpening ? 1 : 0
+                    visible: root.trayOpening || opacity > 0
+                    onLoaded: Qt.callLater(root.syncTrayMenuSize)
                     Behavior on opacity {
                         enabled: !root.hasAttachedBar && !root.isGameMode
                         NumberAnimation { duration: 150 }
                     }
                     sourceComponent: Component {
                         TrayMenu {
-                            isOpen: root.activeView === "tray"
+                            isOpen: root.activeView === "tray" && !root.trayOpening
                             activeItem: root.currentTrayItem
+                            onMenuReadyChanged: Qt.callLater(root.syncTrayMenuSize)
+                            onImplicitWidthChanged: Qt.callLater(root.syncTrayMenuSize)
+                            onImplicitHeightChanged: Qt.callLater(root.syncTrayMenuSize)
                             onCloseRequested: root.closeRequested()
                         }
                     }
                 }
                 
-                Loader {
-                    id: wallpaperPickerLoader
-                    active: root.displayedView === "wallpaper" && SettingsService.enableWallpaperPicker
-
-                    
+                Item {
+                    id: wallpaperPickerSlot
                     anchors.fill: parent
                     opacity: root.displayedView === "wallpaper" ? 1 : 0
                     visible: opacity > 0
                     Behavior on opacity { enabled: !root.hasAttachedBar && !root.isGameMode; NumberAnimation { duration: root.morphSpeed / 2 } }
-                    sourceComponent: Component {
-                        WallpaperPicker { isOpen: root.activeView === "wallpaper"; onCloseRequested: root.closeRequested() }
-                    }
                 }
-                
+
                 Loader {
                     active: root.displayedView === "powermenu" && SettingsService.enablePowerMenu
                         && (!root.centeredUnderSecondaryBar
@@ -442,6 +515,7 @@ PanelWindow {
                             isOpen: root.activeView === "dashboard"
                             targetScreen: root.screen
                             onCloseRequested: root.closeRequested()
+                            onOpenSettingsRequested: root.toggleSettings()
                         }
                     }
                 }

@@ -22,6 +22,7 @@ hl.layer_rule({
 
 hl.monitor({
     output = "DP-1",
+    cm= "auto",
     disabled = false,
     mode = "highrr",
     position = "0x0",
@@ -35,6 +36,7 @@ hl.monitor({
 })
 hl.monitor({
     output = "DP-2",
+    cm = "auto",
     disabled = false,
     mode = "highrr",
     position = "1920x0",
@@ -81,11 +83,20 @@ hl.animation({
     style = "slidefade 20%",
 })
 
-hl.bind("XF86PowerOff", hl.dsp.exec_cmd("~/.config/hypr/scripts/power.sh"))
+hl.bind("XF86PowerOff", hl.dsp.global("quickshell:togglePowerMenu"))
 hl.bind(mainMod .. " + SHIFT + R", hl.dsp.exec_cmd("hyprctl reload"))
 hl.bind(mainMod .. " + Return", hl.dsp.exec_cmd("foot"))
 hl.bind(mainMod .. " + Q", hl.dsp.window.close())
-hl.bind(mainMod .. " + SHIFT + Q", hl.dsp.window.kill())
+hl.bind(mainMod .. " + SHIFT + Q", function()
+    local window = hl.get_active_window()
+    if not window then return end
+
+    if window.class == "org.quickshell" and window.title == "Quickshell Settings" then
+        hl.dispatch(hl.dsp.window.close())
+    else
+        hl.dispatch(hl.dsp.window.kill())
+    end
+end)
 hl.bind(mainMod .. " + N", hl.dsp.exec_cmd("luciole"))
 hl.bind(mainMod .. " + ALT + N", hl.dsp.exec_cmd("nautilus"))
 hl.bind(mainMod .. " + SHIFT + F", hl.dsp.window.float({ action = "toggle" }))
@@ -381,6 +392,7 @@ hl.config({
     },
     render = {
         direct_scanout = 2,
+        cm_auto_hdr = false,
     },
 })
 

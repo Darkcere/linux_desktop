@@ -4,15 +4,22 @@ import Quickshell
 Text {
     id: root
     
-    property bool use24Hour: SettingsService.clockUse24Hour
-    property bool defaultShowSeconds: SettingsService.clockShowSeconds
-    property bool showDate: SettingsService.clockShowDate
+    property bool activeMonitor: true
+    property bool use24Hour: activeMonitor ? SettingsService.activeClockUse24Hour : SettingsService.inactiveClockUse24Hour
+    property bool defaultShowSeconds: activeMonitor ? SettingsService.activeClockShowSeconds : SettingsService.inactiveClockShowSeconds
+    property bool showDate: activeMonitor ? SettingsService.activeClockShowDate : SettingsService.inactiveClockShowDate
+    property bool detailsOnClick: activeMonitor ? SettingsService.activeClockShowDetailsOnClick : SettingsService.inactiveClockShowDetailsOnClick
     property bool compact: false
     readonly property bool showDetails: !isDropdownOpen && !compact
-    readonly property bool showSeconds: !GameModeService.active && showDetails && (showTemporaryDetails || defaultShowSeconds)
+    readonly property bool clickedDetailsVisible: !(defaultShowSeconds && showDate)
+    readonly property bool showSeconds: !GameModeService.active && showDetails
+        && (showTemporaryDetails ? clickedDetailsVisible : defaultShowSeconds)
+    readonly property bool showCalendarDate: showDetails && (showTemporaryDetails ? clickedDetailsVisible : showDate)
+    readonly property bool canToggleDetails: detailsOnClick && showDetails
     property bool showTemporaryDetails: false
-    property bool tooltip: true
     property bool isDropdownOpen: false
+    onActiveMonitorChanged: showTemporaryDetails = false
+    onDetailsOnClickChanged: if (!detailsOnClick) showTemporaryDetails = false
     onIsDropdownOpenChanged: {
         if (isDropdownOpen) showTemporaryDetails = false;
     }
@@ -29,8 +36,7 @@ Text {
     text: {
         const timeFormat = root.use24Hour ? "HH:mm" : "h:mm";
         return Qt.formatDateTime(clock.date,
-            ((root.showDetails && (root.showTemporaryDetails || root.showDate))
-                ? "ddd, d MMM · " : "") + timeFormat
+            (root.showCalendarDate ? "ddd, d MMM · " : "") + timeFormat
             + (root.showSeconds ? ":ss" : "")
             + (root.use24Hour ? "" : " AP"));
     }
@@ -39,10 +45,22 @@ Text {
     font.pixelSize: 13
 
     TapHandler {
-        acceptedButtons: Qt.LeftButton 
+        enabled: root.canToggleDetails
+        acceptedButtons: Qt.LeftButton
         onTapped: {
             root.showTemporaryDetails = !root.showTemporaryDetails;
         }
     }
 
+    HoverHandler {
+        id: hover
+        enabled: root.canToggleDetails
+        cursorShape: Qt.PointingHandCursor
+    }
+
+    BarToolTip {
+        targetItem: root
+        active: root.canToggleDetails && hover.hovered
+        text: "Left Click to toggle seconds and date"
+    }
 }

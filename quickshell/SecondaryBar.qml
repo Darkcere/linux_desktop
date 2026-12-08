@@ -8,16 +8,30 @@ PanelWindow {
     required property ShellScreen targetScreen
     required property bool isGameMode
     required property bool showMedia
+    required property bool showClock
+    property bool showWorkspaces: false
     property Item mergeSurface: null
     property bool isMerged: false
     property bool compactClock: false
+    property bool dropdownVisible: false
+    property bool trayOnly: false
 
-    readonly property real restingWidth: contentRow.implicitWidth + 32
+    signal toggleDashboardRequested()
+    signal toggleLauncherRequested()
+    signal togglePowerRequested()
+    signal toggleNotificationsRequested()
+    signal toggleTrayRequested(var trayItem)
 
-    Binding on screen {
+    readonly property int horizontalPadding: 32
+    readonly property real restingWidth: contentRow.implicitWidth + horizontalPadding
+    readonly property real minimumTrayMenuWidth: (statusIcons.item?.trayWidth ?? 0) + horizontalPadding
+    property ShellScreen assignedScreen: null
+
+    Binding on assignedScreen {
         value: secondaryBar.targetScreen
         delayed: true
     }
+    screen: assignedScreen
 
     anchors.top: true
     anchors.left: true
@@ -25,7 +39,7 @@ PanelWindow {
     WlrLayershell.layer: WlrLayer.Top
 
     mask: Region { item: secondaryBar.mergeSurface ? null : notchContainer }
-    implicitHeight: notchContainer.height
+    implicitHeight: notchContainer.height + contentRow.anchors.verticalCenterOffset
     color: "transparent"
 
     Item {
@@ -39,10 +53,12 @@ PanelWindow {
 
         Rectangle {
             width: parent.width
-            height: parent.height + radius
+            height: parent.height + radius + contentRow.anchors.verticalCenterOffset
             y: -radius
             color: Colors.background
             radius: secondaryBar.isMerged ? 0 : isGameMode ? 1 : 12
+            bottomLeftRadius: secondaryBar.mergeSurface?.joinsLeftCorner ? 0 : radius
+            bottomRightRadius: secondaryBar.mergeSurface?.joinsRightCorner ? 0 : radius
             border{
                 color: Colors.border;
                 width: secondaryBar.isMerged ? 0 : isGameMode ? 1 : 2;
@@ -66,27 +82,75 @@ PanelWindow {
         Row {
             id: contentRow
             anchors.centerIn: parent
+            anchors.verticalCenterOffset: -2
             spacing: 6
+            Loader {
+                anchors.verticalCenter: parent.verticalCenter
+                active: secondaryBar.showWorkspaces
+                visible: active
+                opacity: secondaryBar.trayOnly ? 0 : 1
+                enabled: !secondaryBar.trayOnly
+                sourceComponent: Row {
+                    spacing: contentRow.spacing
 
+                    ArchButton {
+                        anchors.verticalCenter: parent.verticalCenter
+                        isGameMode: secondaryBar.isGameMode
+                        dropdownVisible: secondaryBar.dropdownVisible
+                        onToggleDashboardRequested: secondaryBar.toggleDashboardRequested()
+                        onToggleLauncherRequested: secondaryBar.toggleLauncherRequested()
+                        onTogglePowerRequested: secondaryBar.togglePowerRequested()
+                    }
+
+                    Workspaces {
+                        anchors.verticalCenter: parent.verticalCenter
+                        anchors.verticalCenterOffset: 1
+                        isGameMode: secondaryBar.isGameMode
+                        visibleworkspaces: 2
+                    }
+                }
+            }
             Loader {
                 id: clockLoader
                 anchors.verticalCenter: parent.verticalCenter
-                active: SettingsService.secondaryBarShowClock
+                active: secondaryBar.showClock
                 visible: active
+                opacity: secondaryBar.trayOnly ? 0 : 1
+                enabled: !secondaryBar.trayOnly
                 sourceComponent: Clock {
                     compact: secondaryBar.compactClock
-                    use24Hour: SettingsService.secondaryClockUse24Hour
-                    defaultShowSeconds: SettingsService.secondaryClockShowSeconds
-                    showDate: SettingsService.secondaryClockShowDate
+                    activeMonitor: secondaryBar.showWorkspaces
                 }
             }
 
             Loader {
                 anchors.verticalCenter: parent.verticalCenter
-                active: secondaryBar.showMedia
-                visible: active
+                active: secondaryBar.showMedia && !secondaryBar.isMerged
+                visible: secondaryBar.showMedia && !secondaryBar.isMerged
 
-                sourceComponent: Mediaplayer { mediaEnabled: true }
+                enabled: secondaryBar.showMedia && !secondaryBar.isMerged
+                sourceComponent: Mediaplayer { 
+                    mediaEnabled: true 
+                }
+            }
+
+            Loader {
+                id: statusIcons
+                anchors.verticalCenter: parent.verticalCenter
+                active: secondaryBar.showWorkspaces
+                visible: active && width > 0
+                transform: Translate {
+                    // Keep the normal row width for the morph while centering the tray on its own.
+                    x: secondaryBar.trayOnly && statusIcons.item
+                        ? contentRow.width / 2 - statusIcons.x - statusIcons.item.trayCenter : 0
+                }
+                sourceComponent: BarStatusIcons {
+                    trayOnly: secondaryBar.trayOnly
+                    tooltipsEnabled: !secondaryBar.isGameMode && !secondaryBar.dropdownVisible
+                        && NotificationManager.popupList.length === 0
+                    onToggleNotificationsRequested: secondaryBar.toggleNotificationsRequested()
+                    onToggleTrayRequested: trayItem => secondaryBar.toggleTrayRequested(trayItem)
+                }
             }
         }
     }
